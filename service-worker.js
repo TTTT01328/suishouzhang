@@ -1,9 +1,10 @@
-const CACHE_NAME = "suishouzhang-static-v9";
+const CACHE_NAME = "suishouzhang-static-v10";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./app.css",
   "./app.js",
+  "./vendor/xlsx.full.min.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
