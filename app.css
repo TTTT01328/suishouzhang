@@ -1327,6 +1327,60 @@ svg {
   font-style: normal;
 }
 
+.cloud-form {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 13px;
+  padding: 13px;
+  border: 1px solid rgba(214, 222, 204, 0.9);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.58);
+}
+
+.sync-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.sync-status i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #b8bfba;
+}
+
+.sync-status.connected { color: #315c49; }
+.sync-status.connected i { background: #3ca174; box-shadow: 0 0 0 4px rgba(60, 161, 116, 0.12); }
+.sync-status.syncing i { background: var(--yellow); animation: sync-pulse 1s ease infinite; }
+.sync-status.error { color: #8d4c47; }
+.sync-status.error i { background: var(--red); }
+
+@keyframes sync-pulse {
+  50% { opacity: 0.35; transform: scale(0.75); }
+}
+
+.sync-secondary-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.sync-secondary-actions button {
+  min-height: 38px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
 .bottom-nav {
   position: fixed;
   z-index: 40;
