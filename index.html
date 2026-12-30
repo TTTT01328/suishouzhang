@@ -210,7 +210,10 @@
               </div>
               <p class="muted small section-lead">从截图或账单详情中复制文字，也可以直接粘贴到这里。</p>
               <textarea id="ocrText" class="ocr-textarea" rows="7" placeholder="例如：&#10;支付成功&#10;瑞幸咖啡&#10;-￥18.00&#10;支付方式：零钱&#10;支付时间：2026年12月30日 09:18"></textarea>
-              <button class="primary-btn full-btn" id="parseTextBtn" type="button">识别并生成预览</button>
+              <div class="ocr-action-row">
+                <button class="secondary-btn" id="readClipboardBtn" type="button">读取剪贴板</button>
+                <button class="primary-btn" id="parseTextBtn" type="button">识别并生成预览</button>
+              </div>
             </section>
           </div>
 
