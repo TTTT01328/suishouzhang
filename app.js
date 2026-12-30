@@ -979,6 +979,46 @@
     }
   }
 
+  async function readClipboardImage() {
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
+        throw new Error("clipboard-image-unavailable");
+      }
+      const items = await navigator.clipboard.read();
+      let imageBlob = null;
+      let imageType = "";
+      for (const item of items) {
+        const type = item.types.find((candidate) => candidate.startsWith("image/"));
+        if (type) {
+          imageBlob = await item.getType(type);
+          imageType = type;
+          break;
+        }
+      }
+      if (!imageBlob) {
+        if (typeof navigator.clipboard.readText === "function") {
+          const text = await navigator.clipboard.readText();
+          if (text && text.trim()) {
+            $("#ocrText").value = text.trim();
+            handleRecognizedText(text, { source: "shortcut" });
+            toast("剪贴板里是文字，已按文字内容识别");
+            return;
+          }
+        }
+        toast("剪贴板里没有截图，请先运行“截屏并复制”快捷指令");
+        return;
+      }
+      const extension = imageType === "image/jpeg" ? "jpg" : imageType.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
+      const file = typeof File === "function"
+        ? new File([imageBlob], `剪贴板截图.${extension}`, { type: imageType || "image/png" })
+        : imageBlob;
+      await recognizeImage(file, { source: "shortcut" });
+    } catch (error) {
+      console.warn("读取剪贴板截图失败", error);
+      toast("无法读取截图，请点上方“选择支付截图”从相册选取");
+    }
+  }
+
   function confirmPendingOcr() {
     if (!state.pendingOcr) return;
     const result = state.pendingOcr;
@@ -1045,7 +1085,7 @@
     });
   }
 
-  async function recognizeImage(file) {
+  async function recognizeImage(file, options = {}) {
     if (!file) return;
     const wrap = $("#imagePreviewWrap");
     const img = $("#imagePreview");
@@ -1094,7 +1134,7 @@
         return;
       }
       $("#ocrText").value = text.trim();
-      const parsed = handleRecognizedText(text, { source: "ocr" });
+      const parsed = handleRecognizedText(text, { source: options.source || "ocr" });
       if (parsed) label.textContent = "识别完成，请在右侧或下方确认结果";
     } catch (error) {
       console.warn("网页 OCR 失败", error);
@@ -1448,6 +1488,7 @@
 
     $("#parseTextBtn").addEventListener("click", () => handleRecognizedText($("#ocrText").value, { source: "ocr" }));
     $("#readClipboardBtn").addEventListener("click", readClipboardAndParse);
+    $("#readClipboardImageBtn").addEventListener("click", readClipboardImage);
     $("#imageInput").addEventListener("change", (event) => recognizeImage(event.target.files?.[0]));
     $("#removeImageBtn").addEventListener("click", removeImage);
 
