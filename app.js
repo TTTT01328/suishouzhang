@@ -1,0 +1,1494 @@
+(() => {
+  "use strict";
+
+  const STORE_KEY = "suishouzhang_v1";
+  const CATEGORIES = {
+    expense: [
+      { name: "餐饮", icon: "🍜", color: "#ef9a68", bg: "#fbe9dd" },
+      { name: "交通", icon: "🚇", color: "#6da6c2", bg: "#e3f0f6" },
+      { name: "购物", icon: "🛍", color: "#9d88c3", bg: "#eee9f7" },
+      { name: "居住", icon: "🏠", color: "#d4a652", bg: "#f7edd8" },
+      { name: "娱乐", icon: "🎬", color: "#df7580", bg: "#f9e4e7" },
+      { name: "医疗", icon: "💊", color: "#5fae91", bg: "#e1f1ea" },
+      { name: "学习", icon: "📚", color: "#6980b9", bg: "#e5e9f4" },
+      { name: "通讯", icon: "📱", color: "#52a9a5", bg: "#def1ef" },
+      { name: "人情", icon: "🎁", color: "#e58496", bg: "#f9e5ea" },
+      { name: "其他", icon: "•••", color: "#96a09b", bg: "#ebeeec" }
+    ],
+    income: [
+      { name: "工资", icon: "💼", color: "#4b9d78", bg: "#dff0e7" },
+      { name: "退款", icon: "↩", color: "#6da6c2", bg: "#e3f0f6" },
+      { name: "兼职", icon: "🧩", color: "#9d88c3", bg: "#eee9f7" },
+      { name: "理财", icon: "📈", color: "#d4a652", bg: "#f7edd8" },
+      { name: "红包", icon: "🧧", color: "#df7580", bg: "#f9e4e7" },
+      { name: "其他", icon: "＋", color: "#96a09b", bg: "#ebeeec" }
+    ]
+  };
+
+  const CATEGORY_MAP = {};
+  Object.values(CATEGORIES).flat().forEach((item) => { CATEGORY_MAP[item.name] = item; });
+
+  const CATEGORY_RULES = [
+    { type: "income", category: "退款", words: ["退款", "退回", "退货款"] },
+    { type: "income", category: "工资", words: ["工资", "薪资", "薪酬", "发薪"] },
+    { type: "income", category: "红包", words: ["微信红包", "领取红包", "拼手气红包"] },
+    { type: "income", category: "兼职", words: ["兼职", "稿费", "佣金", "劳务费"] },
+    { type: "income", category: "理财", words: ["利息", "收益", "分红", "基金赎回"] },
+    { category: "餐饮", words: ["瑞幸", "星巴克", "库迪", "幸运咖", "咖啡", "奶茶", "蜜雪", "喜茶", "霸王茶姬", "茶百道", "餐", "饭", "面馆", "火锅", "烧烤", "小吃", "外卖", "美团外卖", "饿了么", "麦当劳", "肯德基", "汉堡", "烘焙", "面包", "蛋糕", "食堂"] },
+    { category: "交通", words: ["地铁", "公交", "滴滴", "高德打车", "出租车", "打车", "铁路", "12306", "火车", "机票", "航空", "加油", "中国石化", "中国石油", "停车", "ETC", "高速", "单车", "哈啰"] },
+    { category: "购物", words: ["淘宝", "天猫", "京东", "拼多多", "唯品会", "超市", "便利店", "盒马", "永辉", "山姆", "沃尔玛", "全家", "罗森", "7-ELEVEN", "商场", "百货", "名创优品", "优衣库", "服饰", "眼镜"] },
+    { category: "居住", words: ["房租", "租金", "水费", "电费", "燃气", "物业", "宽带", "家政", "保洁", "维修", "家具", "家居"] },
+    { category: "娱乐", words: ["电影", "影城", "影院", "游戏", "KTV", "会员", "网易云", "QQ音乐", "腾讯视频", "爱奇艺", "优酷", "哔哩哔哩", "演出", "门票", "景点", "旅游", "剧本杀"] },
+    { category: "医疗", words: ["医院", "药店", "药房", "诊所", "体检", "挂号", "医保", "口腔", "牙科"] },
+    { category: "学习", words: ["书店", "图书", "课程", "教育", "培训", "考试", "学费", "得到", "知识付费", "文具"] },
+    { category: "通讯", words: ["话费", "流量", "中国移动", "中国联通", "中国电信", "宽带费"] },
+    { category: "人情", words: ["红包", "礼金", "礼物", "份子钱", "转账给"] }
+  ];
+
+  const ICON_BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>';
+
+  const state = {
+    transactions: [],
+    settings: { monthlyBudget: 0 },
+    selectedMonth: startOfMonth(new Date()),
+    currentView: "home",
+    ledgerFilter: "all",
+    ledgerSearch: "",
+    formType: "expense",
+    modalFromPreview: false,
+    pendingOcr: null,
+    imageObjectUrl: null,
+    ocrWorker: null
+  };
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+  function startOfMonth(date) {
+    return new Date(date.getFullYear(), date.getMonth(), 1, 12, 0, 0, 0);
+  }
+
+  function pad(value) {
+    return String(value).padStart(2, "0");
+  }
+
+  function toDate(value) {
+    const date = value instanceof Date ? value : new Date(value);
+    return Number.isNaN(date.getTime()) ? new Date() : date;
+  }
+
+  function toDatetimeLocal(date) {
+    const d = toDate(date);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function dateKey(date) {
+    const d = toDate(date);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function uid() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
+    return `tx_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  function money(value, digits = 2) {
+    const number = Number(value) || 0;
+    return `¥${number.toLocaleString("zh-CN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  }
+
+  function moneyCompact(value) {
+    const number = Number(value) || 0;
+    if (Math.abs(number) >= 10000) return `¥${(number / 10000).toFixed(number >= 100000 ? 0 : 1)}万`;
+    if (Math.abs(number) >= 1000) return `¥${Math.round(number).toLocaleString("zh-CN")}`;
+    return `¥${Math.round(number)}`;
+  }
+
+  function normalizeForSearch(value) {
+    return String(value || "").trim().toLowerCase().replace(/\s+/g, "");
+  }
+
+  function loadData() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (Array.isArray(data)) {
+        state.transactions = data;
+      } else {
+        state.transactions = Array.isArray(data.transactions) ? data.transactions : [];
+        state.settings = { monthlyBudget: Number(data.settings?.monthlyBudget) || 0 };
+      }
+      state.transactions = state.transactions
+        .filter((tx) => tx && Number(tx.amount) > 0 && tx.merchant)
+        .map(normalizeTransaction);
+    } catch (error) {
+      console.warn("读取账本失败", error);
+    }
+  }
+
+  function normalizeTransaction(tx) {
+    const type = tx.type === "income" ? "income" : "expense";
+    const fallbackCategory = type === "income" ? "其他" : "其他";
+    const category = CATEGORY_MAP[tx.category] ? tx.category : fallbackCategory;
+    return {
+      id: tx.id || uid(),
+      type,
+      amount: Math.round((Number(tx.amount) || 0) * 100) / 100,
+      merchant: String(tx.merchant || "未命名").slice(0, 60),
+      category,
+      account: String(tx.account || "其他"),
+      occurredAt: toDate(tx.occurredAt).toISOString(),
+      note: String(tx.note || "").slice(0, 200),
+      source: ["manual", "ocr", "shortcut"].includes(tx.source) ? tx.source : "manual",
+      createdAt: tx.createdAt || new Date().toISOString(),
+      updatedAt: tx.updatedAt || null
+    };
+  }
+
+  function saveData() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        transactions: state.transactions,
+        settings: state.settings
+      }));
+      return true;
+    } catch (error) {
+      console.error(error);
+      toast("保存失败：浏览器存储空间不足或被禁用");
+      return false;
+    }
+  }
+
+  function selectedTransactions() {
+    const year = state.selectedMonth.getFullYear();
+    const month = state.selectedMonth.getMonth();
+    return state.transactions.filter((tx) => {
+      const d = toDate(tx.occurredAt);
+      return d.getFullYear() === year && d.getMonth() === month;
+    });
+  }
+
+  function totals(list) {
+    let expense = 0;
+    let income = 0;
+    list.forEach((tx) => {
+      if (tx.type === "income") income += tx.amount;
+      else expense += tx.amount;
+    });
+    return {
+      expense: Math.round(expense * 100) / 100,
+      income: Math.round(income * 100) / 100,
+      balance: Math.round((income - expense) * 100) / 100
+    };
+  }
+
+  function categoryTotals(list, type = "expense") {
+    const totalsMap = {};
+    list.filter((tx) => tx.type === type).forEach((tx) => {
+      totalsMap[tx.category] = (totalsMap[tx.category] || 0) + tx.amount;
+    });
+    return Object.entries(totalsMap)
+      .map(([name, amount]) => ({ ...(CATEGORY_MAP[name] || CATEGORY_MAP["其他"]), name, amount }))
+      .sort((a, b) => b.amount - a.amount);
+  }
+
+  function renderAll() {
+    renderHeader();
+    renderHome();
+    renderLedger();
+    renderStats();
+    renderSettings();
+  }
+
+  function renderHeader() {
+    const y = state.selectedMonth.getFullYear();
+    const m = state.selectedMonth.getMonth() + 1;
+    $("#monthLabel").textContent = `${y}年${m}月`;
+    $("#storageHint").textContent = `只保存在这台设备 · ${state.transactions.length} 笔`;
+  }
+
+  function renderHome() {
+    const list = selectedTransactions();
+    const total = totals(list);
+    const budget = Number(state.settings.monthlyBudget) || 0;
+    $("#monthExpense").textContent = money(total.expense);
+    $("#monthIncome").textContent = money(total.income);
+    $("#monthBalance").textContent = money(total.balance);
+    $("#monthCount").textContent = `${list.length} 笔`;
+
+    if (budget > 0) {
+      const remaining = budget - total.expense;
+      const used = budget > 0 ? Math.round((total.expense / budget) * 100) : 0;
+      $("#budgetStatus").textContent = remaining >= 0 ? `预算还剩 ${money(remaining)}` : `已超支 ${money(Math.abs(remaining))}`;
+      $("#budgetPercent").textContent = `已用 ${used}%`;
+      const progress = $("#budgetProgress");
+      progress.style.width = `${Math.min(100, Math.max(total.expense > 0 ? 2 : 0, used))}%`;
+      progress.classList.toggle("over", used > 100);
+    } else {
+      $("#budgetStatus").textContent = "还没有设置月预算";
+      $("#budgetPercent").textContent = "去设置";
+      $("#budgetProgress").style.width = "0%";
+      $("#budgetProgress").classList.remove("over");
+    }
+
+    renderInsight(list, total);
+    renderCategoryOverview(list);
+    renderRecent(list);
+    renderWeekChart(list);
+  }
+
+  function renderInsight(list, total) {
+    const panel = $("#insightPanel");
+    const budget = Number(state.settings.monthlyBudget) || 0;
+    const categories = categoryTotals(list, "expense");
+    let icon = "✦";
+    let title = "从第一笔开始";
+    let text = "记下几笔后，这里会告诉你主要花销和消费节奏。";
+    if (budget > 0 && total.expense > budget) {
+      icon = "!";
+      title = `本月已超出预算 ${money(total.expense - budget)}`;
+      text = "可以看看非必要支出，后面的记录会继续计入本月预算。";
+    } else if (categories.length) {
+      const top = categories[0];
+      const percent = total.expense > 0 ? Math.round((top.amount / total.expense) * 100) : 0;
+      const largest = list.filter((tx) => tx.type === "expense").sort((a, b) => b.amount - a.amount)[0];
+      icon = "↗";
+      title = `${top.name}占本月支出的 ${percent}%`;
+      text = largest ? `最大的一笔是 ${largest.merchant} ${money(largest.amount)}，本月共记录 ${list.length} 笔。` : "继续保持记录，月底就能看见完整趋势。";
+    }
+    panel.innerHTML = `<span class="insight-icon">${icon}</span><div class="insight-copy"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(text)}</span></div>`;
+  }
+
+  function renderCategoryOverview(list) {
+    const container = $("#categoryOverview");
+    const categories = categoryTotals(list, "expense");
+    if (!categories.length) {
+      container.innerHTML = '<div class="category-empty" style="grid-column:1/-1">本月还没有支出记录</div>';
+      return;
+    }
+
+    const grouped = categories.slice(0, 5);
+    if (categories.length > 5) {
+      const rest = categories.slice(5).reduce((sum, item) => sum + item.amount, 0);
+      grouped.push({ ...CATEGORY_MAP["其他"], name: "其他", amount: rest });
+    }
+    const total = grouped.reduce((sum, item) => sum + item.amount, 0);
+    let cursor = 0;
+    const stops = grouped.map((item, index) => {
+      const start = cursor;
+      cursor += (item.amount / total) * 100;
+      return `${item.color} ${start.toFixed(2)}% ${cursor.toFixed(2)}%`;
+    });
+    const legend = grouped.slice(0, 4).map((item) => `
+      <div class="legend-row">
+        <i style="background:${item.color}"></i>
+        <span>${escapeHtml(item.name)} · ${Math.round((item.amount / total) * 100)}%</span>
+        <strong>${money(item.amount)}</strong>
+      </div>`).join("");
+
+    container.innerHTML = `
+      <div class="donut-wrap">
+        <div class="donut" style="background:conic-gradient(${stops.join(",")})"></div>
+        <div class="donut-center"><strong>${moneyCompact(total)}</strong><span>总支出</span></div>
+      </div>
+      <div class="category-legend">${legend}</div>`;
+  }
+
+  function transactionRowHtml(tx) {
+    const category = CATEGORY_MAP[tx.category] || CATEGORY_MAP["其他"];
+    const date = toDate(tx.occurredAt);
+    const meta = `${tx.category} · ${tx.account} · ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    const sourceMark = tx.source === "shortcut" || tx.source === "ocr" ? " · 识别" : "";
+    return `
+      <button class="transaction-row" type="button" data-tx-id="${escapeHtml(tx.id)}">
+        <span class="category-icon" style="background:${category.bg}">${category.icon}</span>
+        <span class="tx-main"><strong>${escapeHtml(tx.merchant)}</strong><span>${escapeHtml(meta + sourceMark)}</span></span>
+        <span class="tx-amount ${tx.type}">${tx.type === "income" ? "+" : "−"}${money(tx.amount)}</span>
+      </button>`;
+  }
+
+  function renderRecent(list) {
+    const recent = [...list].sort((a, b) => toDate(b.occurredAt) - toDate(a.occurredAt)).slice(0, 5);
+    $("#recentList").innerHTML = recent.length
+      ? recent.map(transactionRowHtml).join("")
+      : '<div class="list-empty">还没有记录。点“记一笔”或载入演示数据试试。</div>';
+  }
+
+  function renderWeekChart(list) {
+    const year = state.selectedMonth.getFullYear();
+    const month = state.selectedMonth.getMonth();
+    const days = new Date(year, month + 1, 0).getDate();
+    const bins = [0, 0, 0, 0];
+    list.filter((tx) => tx.type === "expense").forEach((tx) => {
+      const day = toDate(tx.occurredAt).getDate();
+      const index = Math.min(3, Math.floor((day - 1) / 7));
+      bins[index] += tx.amount;
+    });
+    const max = Math.max(...bins, 1);
+    const now = new Date();
+    const currentBin = now.getFullYear() === year && now.getMonth() === month ? Math.min(3, Math.floor((now.getDate() - 1) / 7)) : -1;
+    $("#weekChart").innerHTML = bins.map((amount, index) => {
+      const start = index * 7 + 1;
+      const end = index === 3 ? days : Math.min(days, (index + 1) * 7);
+      const height = amount > 0 ? Math.max(7, Math.round((amount / max) * 76)) : 4;
+      return `
+        <div class="week-col">
+          <div class="week-bar-wrap"><i class="week-bar ${index === currentBin ? "current" : ""}" style="height:${height}px"></i></div>
+          <strong>${amount ? moneyCompact(amount) : "—"}</strong>
+          <span>${start}–${end}日</span>
+        </div>`;
+    }).join("");
+  }
+
+  function getLedgerTransactions() {
+    const query = normalizeForSearch(state.ledgerSearch);
+    return selectedTransactions()
+      .filter((tx) => state.ledgerFilter === "all" || tx.type === state.ledgerFilter)
+      .filter((tx) => !query || normalizeForSearch([tx.merchant, tx.note, tx.category, tx.account].join(" ")).includes(query))
+      .sort((a, b) => toDate(b.occurredAt) - toDate(a.occurredAt));
+  }
+
+  function renderLedger() {
+    const list = getLedgerTransactions();
+    const total = totals(list);
+    $("#ledgerSummary").innerHTML = `
+      <div class="ledger-stat"><span>筛选后支出</span><strong>${money(total.expense)}</strong></div>
+      <div class="ledger-stat"><span>筛选后收入</span><strong>${money(total.income)}</strong></div>
+      <div class="ledger-stat"><span>记录数量</span><strong>${list.length} 笔</strong></div>`;
+
+    if (!list.length) {
+      $("#ledgerList").innerHTML = '<div class="panel list-empty">没有符合条件的记录</div>';
+      return;
+    }
+
+    const groups = new Map();
+    list.forEach((tx) => {
+      const key = dateKey(tx.occurredAt);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(tx);
+    });
+    const todayKey = dateKey(new Date());
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayKey = dateKey(yesterday);
+    const weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+    $("#ledgerList").innerHTML = Array.from(groups.entries()).map(([key, items]) => {
+      const date = toDate(`${key}T12:00:00`);
+      const dayName = key === todayKey ? "今天" : key === yesterdayKey ? "昨天" : `${date.getMonth() + 1}月${date.getDate()}日`;
+      const groupTotal = totals(items);
+      const totalLabel = [groupTotal.expense ? `支 ${money(groupTotal.expense)}` : "", groupTotal.income ? `收 ${money(groupTotal.income)}` : ""].filter(Boolean).join(" · ");
+      return `
+        <section class="ledger-group">
+          <div class="ledger-group-head"><strong>${dayName} · ${weekday[date.getDay()]}</strong><span>${totalLabel}</span></div>
+          <div class="transaction-list">${items.map(transactionRowHtml).join("")}</div>
+        </section>`;
+    }).join("");
+  }
+
+  function renderStats() {
+    const container = $("#statsGrid");
+    const list = selectedTransactions();
+    const total = totals(list);
+    const expenseList = list.filter((tx) => tx.type === "expense");
+    const categories = categoryTotals(list, "expense");
+    const accounts = {};
+    expenseList.forEach((tx) => { accounts[tx.account] = (accounts[tx.account] || 0) + tx.amount; });
+    const accountRows = Object.entries(accounts).sort((a, b) => b[1] - a[1]);
+    const largest = expenseList.sort((a, b) => b.amount - a.amount)[0];
+    const year = state.selectedMonth.getFullYear();
+    const month = state.selectedMonth.getMonth();
+    const now = new Date();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const daysToAverage = now.getFullYear() === year && now.getMonth() === month ? now.getDate() : daysInMonth;
+    const dailyAverage = total.expense / Math.max(daysToAverage, 1);
+    const averageTransaction = expenseList.length ? total.expense / expenseList.length : 0;
+
+    if (!list.length) {
+      container.innerHTML = '<section class="panel list-empty">这个月还没有数据。记下几笔后，这里会生成分类、账户和消费节奏分析。</section>';
+      return;
+    }
+
+    const maxCategory = categories[0]?.amount || 1;
+    const breakdown = categories.map((item) => `
+      <div class="breakdown-row">
+        <span class="category-icon" style="background:${item.bg}">${item.icon}</span>
+        <div class="bar-copy">
+          <div class="bar-label"><strong>${escapeHtml(item.name)}</strong><span>${Math.round((item.amount / Math.max(total.expense, 1)) * 100)}%</span></div>
+          <div class="bar-track"><i style="width:${Math.max(4, (item.amount / maxCategory) * 100)}%;background:${item.color}"></i></div>
+        </div>
+        <strong>${money(item.amount)}</strong>
+      </div>`).join("");
+
+    const maxAccount = accountRows[0]?.[1] || 1;
+    const accountBreakdown = accountRows.length ? accountRows.map(([name, amount]) => `
+      <div class="breakdown-row">
+        <span class="category-icon" style="background:#e8efe0">◈</span>
+        <div class="bar-copy">
+          <div class="bar-label"><strong>${escapeHtml(name)}</strong><span>${Math.round((amount / Math.max(total.expense, 1)) * 100)}%</span></div>
+          <div class="bar-track"><i style="width:${Math.max(4, (amount / maxAccount) * 100)}%;background:#4b806e"></i></div>
+        </div>
+        <strong>${money(amount)}</strong>
+      </div>`).join("") : '<div class="list-empty">暂无支出账户数据</div>';
+
+    container.innerHTML = `
+      <section class="stat-card-large">
+        <p class="eyebrow light">日均支出</p>
+        <div class="stat-number">${money(dailyAverage)}</div>
+        <div class="stat-pair">
+          <div class="stat-mini" style="background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.12);color:#fff"><span style="color:rgba(255,255,255,.58)">本月总支出</span><strong>${money(total.expense)}</strong></div>
+          <div class="stat-mini" style="background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.12);color:#fff"><span style="color:rgba(255,255,255,.58)">本月结余</span><strong>${money(total.balance)}</strong></div>
+        </div>
+      </section>
+      <section class="panel">
+        <p class="eyebrow">消费洞察</p>
+        <h2>关键数字</h2>
+        <div class="stat-pair" style="margin-top:15px">
+          <div class="stat-mini"><span>最大单笔支出</span><strong>${largest ? money(largest.amount) : "—"}</strong><small class="muted">${largest ? escapeHtml(largest.merchant) : "暂无支出"}</small></div>
+          <div class="stat-mini"><span>平均每笔支出</span><strong>${money(averageTransaction)}</strong><small class="muted">共 ${expenseList.length} 笔支出</small></div>
+          <div class="stat-mini"><span>支出最频繁分类</span><strong>${categories.length ? categories.slice().sort((a,b) => expenseList.filter(t => t.category === b.name).length - expenseList.filter(t => t.category === a.name).length)[0].name : "—"}</strong><small class="muted">按记录次数统计</small></div>
+          <div class="stat-mini"><span>收支记录</span><strong>${list.length} 笔</strong><small class="muted">其中收入 ${list.length - expenseList.length} 笔</small></div>
+        </div>
+      </section>
+      <section class="panel" style="grid-column:1/-1">
+        <p class="eyebrow">分类占比</p>
+        <h2>分类支出排行</h2>
+        <div style="margin-top:12px">${breakdown}</div>
+      </section>
+      <section class="panel">
+        <p class="eyebrow">支付方式</p>
+        <h2>账户支出</h2>
+        <div style="margin-top:12px">${accountBreakdown}</div>
+      </section>
+      <section class="panel">
+        <p class="eyebrow">时间节奏</p>
+        <h2>每周支出</h2>
+        <div class="week-chart" id="statsWeekChart" style="margin-top:12px"></div>
+      </section>`;
+
+    const statsChart = $("#statsWeekChart");
+    if (statsChart) renderWeekChartInto(statsChart, list);
+  }
+
+  function renderWeekChartInto(container, list) {
+    const year = state.selectedMonth.getFullYear();
+    const month = state.selectedMonth.getMonth();
+    const days = new Date(year, month + 1, 0).getDate();
+    const bins = [0, 0, 0, 0];
+    list.filter((tx) => tx.type === "expense").forEach((tx) => {
+      bins[Math.min(3, Math.floor((toDate(tx.occurredAt).getDate() - 1) / 7))] += tx.amount;
+    });
+    const max = Math.max(...bins, 1);
+    container.innerHTML = bins.map((amount, index) => {
+      const start = index * 7 + 1;
+      const end = index === 3 ? days : Math.min(days, (index + 1) * 7);
+      return `
+        <div class="week-col">
+          <div class="week-bar-wrap"><i class="week-bar ${amount === max && amount > 0 ? "current" : ""}" style="height:${amount ? Math.max(7, Math.round((amount / max) * 76)) : 4}px"></i></div>
+          <strong>${amount ? moneyCompact(amount) : "—"}</strong>
+          <span>${start}–${end}日</span>
+        </div>`;
+    }).join("");
+  }
+
+  function renderSettings() {
+    const input = $("#budgetInput");
+    if (document.activeElement !== input) {
+      input.value = state.settings.monthlyBudget > 0 ? state.settings.monthlyBudget : "";
+    }
+  }
+
+  function showView(view, updateHash = true) {
+    const allowed = ["home", "ledger", "import", "stats", "settings"];
+    const target = allowed.includes(view) ? view : "home";
+    state.currentView = target;
+    $$(".view").forEach((el) => el.classList.toggle("active", el.dataset.view === target));
+    $$(".nav-item").forEach((el) => el.classList.toggle("active", el.dataset.viewLink === target));
+    $("#settingsBtn").classList.toggle("active", target === "settings");
+    if (updateHash) {
+      const next = target === "home" ? "" : `#${target}`;
+      if (location.hash !== next) history.replaceState(null, "", `${location.pathname}${location.search}${next}`);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function openModal(id) {
+    const modal = typeof id === "string" ? $(id) : id;
+    if (!modal) return;
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.classList.add("modal-open");
+  }
+
+  function closeModal(modal) {
+    modal = modal || $(".modal-backdrop.open");
+    if (!modal) return;
+    modal.classList.remove("open");
+    modal.setAttribute("aria-hidden", "true");
+    if (!$(".modal-backdrop.open")) document.body.classList.remove("modal-open");
+    if (modal.id === "transactionModal") state.modalFromPreview = false;
+  }
+
+  function renderCategoryPicker(type, selected) {
+    const categories = CATEGORIES[type] || CATEGORIES.expense;
+    const current = categories.some((item) => item.name === selected) ? selected : categories[0].name;
+    $("#txCategory").value = current;
+    $("#categoryPicker").innerHTML = categories.map((item) => `
+      <button class="category-option ${item.name === current ? "active" : ""}" type="button" data-category="${escapeHtml(item.name)}">
+        <span>${item.icon}</span>${escapeHtml(item.name)}
+      </button>`).join("");
+  }
+
+  function setFormType(type, selectedCategory) {
+    state.formType = type === "income" ? "income" : "expense";
+    $$("#typeSegment button").forEach((btn) => btn.classList.toggle("active", btn.dataset.type === state.formType));
+    renderCategoryPicker(state.formType, selectedCategory);
+  }
+
+  function openTransactionModal(prefill = null, options = {}) {
+    const tx = prefill ? normalizeTransaction(prefill) : null;
+    state.modalFromPreview = Boolean(options.fromPreview);
+    $("#txId").value = options.editing && tx ? tx.id : "";
+    $("#txSource").value = tx?.source || options.source || "manual";
+    $("#txAmount").value = tx ? Number(tx.amount).toFixed(2).replace(/\.00$/, "") : "";
+    $("#txMerchant").value = tx?.merchant || "";
+    $("#txAccount").value = tx?.account || "微信支付";
+    $("#txDate").value = toDatetimeLocal(tx?.occurredAt || new Date());
+    $("#txNote").value = tx?.note || "";
+    const type = tx?.type || "expense";
+    setFormType(type, tx?.category);
+    $("#transactionEyebrow").textContent = options.fromPreview ? "识别结果" : options.editing ? "修改记录" : "新记录";
+    $("#transactionModalTitle").textContent = options.fromPreview ? "确认识别结果" : options.editing ? "编辑这一笔" : "记一笔";
+    $("#saveTxBtn").textContent = options.fromPreview ? "确认入账" : options.editing ? "保存修改" : "保存";
+    $("#deleteTxBtn").classList.toggle("hidden", !options.editing);
+    openModal("#transactionModal");
+    if (!prefill) setTimeout(() => $("#txAmount").focus(), 280);
+  }
+
+  function editTransaction(id) {
+    const tx = state.transactions.find((item) => item.id === id);
+    if (tx) openTransactionModal(tx, { editing: true });
+  }
+
+  function findDuplicate(tx, ignoreId = null) {
+    return state.transactions.find((item) => {
+      if (ignoreId && item.id === ignoreId) return false;
+      return item.amount === tx.amount &&
+        normalizeForSearch(item.merchant) === normalizeForSearch(tx.merchant) &&
+        dateKey(item.occurredAt) === dateKey(tx.occurredAt) &&
+        item.type === tx.type;
+    });
+  }
+
+  function commitTransaction(candidate, options = {}) {
+    const tx = normalizeTransaction(candidate);
+    const duplicate = findDuplicate(tx, options.ignoreId || null);
+    if (duplicate && !options.skipDuplicateCheck) {
+      const sameTime = Math.abs(toDate(duplicate.occurredAt) - toDate(tx.occurredAt)) < 5 * 60 * 1000;
+      const message = sameTime
+        ? "发现一笔金额、商户和时间都相同的记录，可能已经入账。仍要重复保存吗？"
+        : "同一天已有相同商户和金额的记录。仍要再记一笔吗？";
+      if (!window.confirm(message)) return false;
+    }
+
+    const existingIndex = state.transactions.findIndex((item) => item.id === tx.id && options.allowReplace);
+    if (existingIndex >= 0) {
+      tx.createdAt = state.transactions[existingIndex].createdAt;
+      tx.updatedAt = new Date().toISOString();
+      state.transactions.splice(existingIndex, 1, tx);
+    } else {
+      tx.createdAt = tx.createdAt || new Date().toISOString();
+      state.transactions.push(tx);
+    }
+    if (!saveData()) return false;
+    renderAll();
+    return tx;
+  }
+
+  function handleTransactionSubmit(event) {
+    event.preventDefault();
+    const amount = Math.round(Number($("#txAmount").value) * 100) / 100;
+    const merchant = $("#txMerchant").value.trim();
+    const dateValue = $("#txDate").value;
+    if (!(amount > 0) || amount > 100000000) {
+      toast("请输入有效金额");
+      $("#txAmount").focus();
+      return;
+    }
+    if (!merchant) {
+      toast("请填写商户或来源");
+      $("#txMerchant").focus();
+      return;
+    }
+    if (!dateValue || Number.isNaN(new Date(dateValue).getTime())) {
+      toast("请选择正确的日期与时间");
+      return;
+    }
+
+    const editing = Boolean($("#txId").value);
+    const candidate = {
+      id: editing ? $("#txId").value : uid(),
+      type: state.formType,
+      amount,
+      merchant,
+      category: $("#txCategory").value,
+      account: $("#txAccount").value,
+      occurredAt: new Date(dateValue).toISOString(),
+      note: $("#txNote").value.trim(),
+      source: $("#txSource").value || "manual"
+    };
+    const committed = commitTransaction(candidate, { allowReplace: editing, ignoreId: editing ? candidate.id : null });
+    if (!committed) return;
+    const fromPreview = state.modalFromPreview;
+    closeModal($("#transactionModal"));
+    if (fromPreview || state.pendingOcr) {
+      clearPendingPreview();
+      toast(`${fromPreview ? "已识别入账" : "已保存"} · ${money(committed.amount)}`);
+      if (fromPreview) showView("home");
+    } else {
+      toast(`已保存 · ${money(committed.amount)}`);
+    }
+  }
+
+  function deleteCurrentTransaction() {
+    const id = $("#txId").value;
+    if (!id) return;
+    const tx = state.transactions.find((item) => item.id === id);
+    if (!tx) return;
+    if (!window.confirm(`确定删除“${tx.merchant}”这笔记录吗？`)) return;
+    state.transactions = state.transactions.filter((item) => item.id !== id);
+    saveData();
+    closeModal($("#transactionModal"));
+    renderAll();
+    toast("记录已删除");
+  }
+
+  function generateSummary() {
+    const year = state.selectedMonth.getFullYear();
+    const month = state.selectedMonth.getMonth() + 1;
+    const list = selectedTransactions();
+    const total = totals(list);
+    const categories = categoryTotals(list, "expense");
+    const budget = Number(state.settings.monthlyBudget) || 0;
+    const lines = [`📒 ${year}年${month}月账本简报`, ""];
+    lines.push(`支出：${money(total.expense)}`);
+    lines.push(`收入：${money(total.income)}`);
+    lines.push(`结余：${money(total.balance)}`);
+    if (budget > 0) {
+      lines.push(total.expense <= budget ? `预算剩余：${money(budget - total.expense)}（月预算 ${money(budget)}）` : `预算超支：${money(total.expense - budget)}（月预算 ${money(budget)}）`);
+    }
+    lines.push(`记录：${list.length} 笔`);
+    if (categories.length) {
+      lines.push("");
+      lines.push(`花销最多：${categories[0].name} ${money(categories[0].amount)}，占支出 ${Math.round((categories[0].amount / Math.max(total.expense, 1)) * 100)}%`);
+      if (categories.length > 1) {
+        lines.push(`分类前三：${categories.slice(0, 3).map((item) => `${item.name} ${money(item.amount)}`).join("｜")}`);
+      }
+    }
+    const largest = list.filter((tx) => tx.type === "expense").sort((a, b) => b.amount - a.amount)[0];
+    if (largest) lines.push(`最大一笔：${largest.merchant} ${money(largest.amount)}`);
+    lines.push("", "—— 来自「随手账」");
+    return lines.join("\n");
+  }
+
+  function showSummary() {
+    $("#summaryText").textContent = generateSummary();
+    openModal("#summaryModal");
+  }
+
+  async function copySummary() {
+    const text = $("#summaryText").textContent;
+    const ok = await copyText(text);
+    toast(ok ? "月报已复制，可粘贴到微信" : "复制失败，请长按文字手动复制");
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (error) {
+      console.warn(error);
+    }
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.focus();
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function normalizeOcrText(raw) {
+    return String(raw || "")
+      .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+      .replace(/[Ａ-Ｚａ-ｚ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+      .replace(/[：]/g, ":")
+      .replace(/[／]/g, "/")
+      .replace(/[．]/g, ".")
+      .replace(/[－—–]/g, "-")
+      .replace(/(^|\s)[#]\s*(?=\d)/gm, "$1¥")
+      .replace(/(?<=[\u3400-\u9fff])[ \t\u3000]+(?=[\u3400-\u9fff])/g, "")
+      .replace(/\r/g, "");
+  }
+
+  function cleanMoneyNumber(value) {
+    return Number(String(value).replace(/,/g, "")) || 0;
+  }
+
+  function extractBestAmount(text, lines) {
+    const candidates = [];
+    let match;
+    const labeled = /(?:实付|实际支付|付款金额|支付金额|交易金额|消费金额|订单金额|合计|总计|应付|收款金额|付款|金额)[^\d¥￥\-]{0,12}[¥￥]?\s*-?\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/g;
+    while ((match = labeled.exec(text)) !== null) {
+      candidates.push({ value: cleanMoneyNumber(match[1]), score: 110, index: match.index });
+    }
+
+    lines.forEach((line, lineIndex) => {
+      const context = `${lines[lineIndex - 1] || ""} ${line} ${lines[lineIndex + 1] || ""}`;
+      const penalty = /(优惠|立减|已减|抵扣|代金券|满减|红包|积分抵)/.test(context) ? 65 : 0;
+      const addMatches = (regex, score) => {
+        let m;
+        while ((m = regex.exec(line)) !== null) {
+          candidates.push({ value: cleanMoneyNumber(m[1]), score: score - penalty, index: lineIndex });
+        }
+      };
+      addMatches(/[¥￥]\s*-?\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/g, 86);
+      addMatches(/(?:^|\s)-\s*[¥￥]?\s*([0-9]+(?:\.[0-9]{1,2})?)/g, 88);
+      addMatches(/([0-9]+(?:\.[0-9]{1,2})?)\s*元/g, 78);
+      const standalone = line.trim().match(/^-?([0-9]+(?:\.[0-9]{1,2})?)$/);
+      if (standalone) candidates.push({ value: cleanMoneyNumber(standalone[1]), score: 52 - penalty, index: lineIndex });
+    });
+
+    const bestByValue = new Map();
+    candidates.forEach((candidate) => {
+      if (!(candidate.value >= 0.01 && candidate.value < 100000000)) return;
+      const existing = bestByValue.get(candidate.value);
+      if (!existing || candidate.score > existing.score) bestByValue.set(candidate.value, candidate);
+    });
+    return Array.from(bestByValue.values()).sort((a, b) => b.score - a.score || a.index - b.index)[0] || null;
+  }
+
+  function extractDateFromText(text, now = new Date()) {
+    const full = text.match(/(20\d{2})\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})\s*日?(?:\s*(\d{1,2})\s*:\s*(\d{1,2})(?:\s*:\s*(\d{1,2}))?)?/);
+    if (full) {
+      const date = new Date(Number(full[1]), Number(full[2]) - 1, Number(full[3]), Number(full[4] || now.getHours()), Number(full[5] || now.getMinutes()), Number(full[6] || 0));
+      if (!Number.isNaN(date.getTime())) return date;
+    }
+    const noYear = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日(?:\s*(\d{1,2})\s*:\s*(\d{1,2}))?/);
+    if (noYear) {
+      const date = new Date(now.getFullYear(), Number(noYear[1]) - 1, Number(noYear[2]), Number(noYear[3] || now.getHours()), Number(noYear[4] || now.getMinutes()));
+      if (!Number.isNaN(date.getTime())) return date;
+    }
+    const timeOnly = text.match(/(?:支付时间|交易时间|付款时间|创建时间)[^\d]*(\d{1,2})\s*:\s*(\d{1,2})/);
+    if (timeOnly) {
+      const date = new Date(now);
+      date.setHours(Number(timeOnly[1]), Number(timeOnly[2]), 0, 0);
+      return date;
+    }
+    return now;
+  }
+
+  function cleanMerchantName(value) {
+    return String(value || "")
+      .replace(/^[：:\s]+/, "")
+      .replace(/[>›→]+$/g, "")
+      .replace(/\s{2,}/g, " ")
+      .trim()
+      .slice(0, 40);
+  }
+
+  function extractMerchant(lines) {
+    const label = /(?:商户全称|商户名称|商户|收款方|商家|交易对方|商品说明|订单名称|付款给|收款人|对方)[：:\s]+([^\n]{2,50})/;
+    for (const line of lines) {
+      const match = line.match(label);
+      if (match) {
+        const name = cleanMerchantName(match[1]);
+        if (name && !/^(个人|收款方|商家)$/.test(name)) return name;
+      }
+    }
+
+    const excluded = /^(支付成功|付款成功|交易成功|支付完成|账单详情|账单|全部账单|当前状态|支付方式|付款方式|支付时间|交易时间|付款时间|创建时间|商品说明|商品详情|订单编号|商户单号|交易单号|收款方备注|备注|完成|返回|关闭|微信支付|支付宝|云闪付|零钱|零钱通|余额|余额宝|花呗|银行卡|信用卡|储蓄卡|[¥￥]|[-+]?\d)/;
+    for (const line of lines) {
+      const cleaned = cleanMerchantName(line);
+      if (cleaned.length < 2 || cleaned.length > 28) continue;
+      if (excluded.test(cleaned)) continue;
+      if (/[¥￥]/.test(cleaned) || /^[-+]?\s*\d/.test(cleaned)) continue;
+      if (/^[\d\s.,:：\-_/年月日]+$/.test(cleaned)) continue;
+      if (/^[\s\p{P}\p{S}_]+$/u.test(cleaned)) continue;
+      if (/(支付方式|付款方式|交易单号|订单号|温馨提示|查看详情|账单分类|积分|优惠|实付|合计)/.test(cleaned)) continue;
+      return cleaned;
+    }
+    return "";
+  }
+
+  function classifyText(text) {
+    const normalized = normalizeForSearch(text);
+    for (const rule of CATEGORY_RULES) {
+      if (rule.words.some((word) => normalized.includes(normalizeForSearch(word)))) {
+        return rule;
+      }
+    }
+    return null;
+  }
+
+  function detectAccount(text) {
+    if (/(微信支付|零钱通|零钱|微信红包)/.test(text)) return "微信支付";
+    if (/(支付宝|花呗|余额宝|蚂蚁)/.test(text)) return "支付宝";
+    if (/云闪付/.test(text)) return "云闪付";
+    if (/(信用卡|储蓄卡|银行卡|招商银行|工商银行|建设银行|农业银行|中国银行)/.test(text)) return "银行卡";
+    if (/现金/.test(text)) return "现金";
+    return "其他";
+  }
+
+  function parseReceiptText(rawText, options = {}) {
+    const raw = normalizeOcrText(rawText).trim();
+    const lines = raw.split("\n").map((line) => line.trim()).filter(Boolean);
+    const now = options.now ? toDate(options.now) : new Date();
+    const amountCandidate = extractBestAmount(raw, lines);
+    const categoryRule = classifyText(raw);
+    const isIncome = categoryRule?.type === "income" || (!/(付款成功|支付成功|已支付|支出)/.test(raw) && /(收款到账|退款成功|收入|已退款)/.test(raw));
+    const type = isIncome ? "income" : "expense";
+    const merchant = extractMerchant(lines);
+    const date = extractDateFromText(raw, now);
+    let category = categoryRule?.category;
+    if (!category) category = type === "income" ? "其他" : "其他";
+    if (!CATEGORIES[type].some((item) => item.name === category)) category = "其他";
+    const hasMerchantLabel = /(商户|收款方|商家|交易对方|商品说明|订单名称|付款给|收款人)[：:\s]/.test(raw);
+    let confidence = "待核对";
+    if (amountCandidate && amountCandidate.score >= 100 && merchant) confidence = "较高";
+    else if (amountCandidate && amountCandidate.score >= 75) confidence = "中等";
+    const fallbackMerchant = type === "income" ? "截图收入" : "截图消费";
+    return {
+      type,
+      amount: amountCandidate?.value || 0,
+      merchant: merchant || fallbackMerchant,
+      category,
+      account: detectAccount(raw),
+      occurredAt: date.toISOString(),
+      note: "由截图文字识别生成",
+      source: options.source || "ocr",
+      confidence,
+      rawText: raw,
+      recognizedMerchant: Boolean(merchant),
+      hasMerchantLabel
+    };
+  }
+
+  function currentShortcutUrlExample() {
+    if (/^https?:/.test(location.protocol)) {
+      return `${location.origin}${location.pathname}?text=`;
+    }
+    return "https://你的域名/?text=";
+  }
+
+  function updateGuideUrl() {
+    const example = $("#shortcutUrlExample");
+    if (example) example.textContent = currentShortcutUrlExample();
+  }
+
+  function showPreview(result) {
+    state.pendingOcr = result;
+    const panel = $("#previewPanel");
+    const category = CATEGORY_MAP[result.category] || CATEGORY_MAP["其他"];
+    const date = toDate(result.occurredAt);
+    const dateLabel = `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    panel.innerHTML = `
+      <div class="preview-top">
+        <p class="eyebrow" style="margin:0">识别结果</p>
+        <span class="confidence-badge">${escapeHtml(result.confidence)}</span>
+      </div>
+      <div class="preview-amount">${result.amount > 0 ? money(result.amount) : "未识别到金额"}</div>
+      <div class="preview-rows">
+        <div class="preview-row"><span>商户</span><strong>${escapeHtml(result.merchant)}</strong></div>
+        <div class="preview-row"><span>分类</span><strong>${category.icon} ${escapeHtml(result.category)}</strong></div>
+        <div class="preview-row"><span>账户</span><strong>${escapeHtml(result.account)}</strong></div>
+        <div class="preview-row"><span>时间</span><strong>${escapeHtml(dateLabel)}</strong></div>
+      </div>
+      <div class="preview-actions">
+        <button class="secondary-btn" type="button" data-preview-action="edit">修改</button>
+        <button class="primary-btn" type="button" data-preview-action="confirm">确认入账</button>
+      </div>`;
+  }
+
+  function clearPendingPreview() {
+    state.pendingOcr = null;
+    $("#previewPanel").innerHTML = `
+      <div class="empty-preview">
+        <span>◎</span>
+        <h3>识别结果会显示在这里</h3>
+        <p>金额、商户、分类和时间都可以在入账前修改。</p>
+      </div>`;
+  }
+
+  function handleRecognizedText(rawText, options = {}) {
+    const text = normalizeOcrText(rawText).trim();
+    if (!text) {
+      toast("没有可识别的文字，请粘贴账单内容");
+      return null;
+    }
+    const result = parseReceiptText(text, options);
+    showPreview(result);
+    if (state.currentView !== "import") showView("import");
+    setTimeout(() => {
+      if (state.pendingOcr && window.innerWidth < 920) {
+        $("#previewPanel").scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 120);
+    if (!result.amount) toast("没有找到金额，请点“修改”手动填写");
+    else toast(`已提取 ${money(result.amount)}，请确认后入账`);
+    return result;
+  }
+
+  function confirmPendingOcr() {
+    if (!state.pendingOcr) return;
+    const result = state.pendingOcr;
+    if (!(result.amount > 0)) {
+      toast("请先点“修改”填写金额");
+      return;
+    }
+    const candidate = {
+      id: uid(),
+      type: result.type,
+      amount: result.amount,
+      merchant: result.merchant,
+      category: result.category,
+      account: result.account,
+      occurredAt: result.occurredAt,
+      note: result.note,
+      source: result.source
+    };
+    const committed = commitTransaction(candidate);
+    if (!committed) return;
+    clearPendingPreview();
+    toast(`已识别入账 · ${money(committed.amount)}`);
+    showView("home");
+  }
+
+  function editPendingOcr() {
+    if (!state.pendingOcr) return;
+    openTransactionModal({
+      type: state.pendingOcr.type,
+      amount: state.pendingOcr.amount,
+      merchant: state.pendingOcr.merchant,
+      category: state.pendingOcr.category,
+      account: state.pendingOcr.account,
+      occurredAt: state.pendingOcr.occurredAt,
+      note: state.pendingOcr.note,
+      source: state.pendingOcr.source
+    }, { fromPreview: true });
+  }
+
+  function loadExternalScript(sources) {
+    const urls = Array.isArray(sources) ? sources : [sources];
+    return new Promise((resolve, reject) => {
+      if (window.Tesseract) {
+        resolve(window.Tesseract);
+        return;
+      }
+      let index = 0;
+      const tryNext = () => {
+        if (index >= urls.length) {
+          reject(new Error("OCR 引擎加载失败"));
+          return;
+        }
+        const script = document.createElement("script");
+        script.src = urls[index++];
+        script.async = true;
+        script.onload = () => window.Tesseract ? resolve(window.Tesseract) : tryNext();
+        script.onerror = () => {
+          script.remove();
+          tryNext();
+        };
+        document.head.appendChild(script);
+      };
+      tryNext();
+    });
+  }
+
+  async function recognizeImage(file) {
+    if (!file) return;
+    const wrap = $("#imagePreviewWrap");
+    const img = $("#imagePreview");
+    if (state.imageObjectUrl) URL.revokeObjectURL(state.imageObjectUrl);
+    state.imageObjectUrl = URL.createObjectURL(file);
+    img.src = state.imageObjectUrl;
+    wrap.classList.remove("hidden");
+    const progress = $("#ocrProgress");
+    const bar = $("#ocrProgressBar");
+    const label = $("#ocrProgressText");
+    progress.classList.remove("hidden");
+    bar.style.width = "4%";
+    label.textContent = "正在加载中文识别引擎…";
+
+    try {
+      const Tesseract = await loadExternalScript([
+        "https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
+        "https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js"
+      ]);
+      if (state.ocrWorker) {
+        try { await state.ocrWorker.terminate(); } catch (error) { console.warn(error); }
+      }
+      state.ocrWorker = await Tesseract.createWorker("chi_sim", 1, {
+        workerPath: "https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
+        corePath: "https://fastly.jsdelivr.net/npm/tesseract.js-core@5.1.1",
+        langPath: "https://fastly.jsdelivr.net/npm/@tesseract.js-data/chi_sim@1.0.0/4.0.0",
+        logger: (message) => {
+          const statusMap = {
+            "loading tesseract core": "正在加载识别组件",
+            "initializing tesseract": "正在初始化识别组件",
+            "loading language traineddata": "正在加载中文语言包",
+            "initializing api": "正在准备文字识别",
+            "recognizing text": "正在识别截图中的文字"
+          };
+          if (message.status) label.textContent = `${statusMap[message.status] || "正在识别"}…`;
+          if (typeof message.progress === "number") bar.style.width = `${Math.max(5, Math.round(message.progress * 100))}%`;
+        }
+      });
+      await state.ocrWorker.setParameters({ tessedit_pageseg_mode: "11" });
+      const result = await state.ocrWorker.recognize(file);
+      const text = result?.data?.text || "";
+      bar.style.width = "100%";
+      label.textContent = "识别完成，正在解析金额…";
+      if (!text.trim()) {
+        toast("图片中没有识别到文字，请换一张清晰的截图");
+        return;
+      }
+      $("#ocrText").value = text.trim();
+      const parsed = handleRecognizedText(text, { source: "ocr" });
+      if (parsed) label.textContent = "识别完成，请在右侧或下方确认结果";
+    } catch (error) {
+      console.warn("网页 OCR 失败", error);
+      label.textContent = "网页直连识别暂不可用";
+      toast("识别引擎加载失败，请使用“快捷指令”或粘贴识别文字");
+    }
+  }
+
+  function removeImage() {
+    if (state.imageObjectUrl) URL.revokeObjectURL(state.imageObjectUrl);
+    state.imageObjectUrl = null;
+    $("#imageInput").value = "";
+    $("#imagePreview").removeAttribute("src");
+    $("#imagePreviewWrap").classList.add("hidden");
+    $("#ocrProgress").classList.add("hidden");
+  }
+
+  function buildStructuredTransaction(data) {
+    const type = data.type === "income" ? "income" : "expense";
+    const numericAmount = Number(String(data.amount ?? "").replace(/[^0-9.\-]/g, ""));
+    const category = CATEGORY_MAP[data.category] ? data.category : (type === "income" ? "其他" : "其他");
+    const account = data.account || "其他";
+    const occurred = data.occurredAt || data.datetime || data.date;
+    const date = occurred ? toDate(occurred) : new Date();
+    return {
+      type,
+      amount: numericAmount > 0 ? numericAmount : 0,
+      merchant: String(data.merchant || data.title || data.note || (numericAmount > 0 ? "快捷指令记录" : "截图消费")).slice(0, 60),
+      category,
+      account,
+      occurredAt: Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString(),
+      note: String(data.note || "由快捷指令传入"),
+      source: "shortcut",
+      confidence: data.amount ? "较高" : "待核对"
+    };
+  }
+
+  function decodeBase64Url(value) {
+    const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  }
+
+  function processShortcutUrl() {
+    const params = new URLSearchParams(location.search);
+    const textParam = params.get("text") || params.get("import");
+    const dataParam = params.get("data");
+    const directFields = ["amount", "merchant", "category", "account", "datetime", "occurredAt", "type", "note"];
+    let handled = false;
+
+    if (dataParam) {
+      try {
+        let decoded = dataParam.trim();
+        if (!decoded.startsWith("{")) decoded = decodeBase64Url(decoded);
+        const payload = JSON.parse(decoded);
+        const items = Array.isArray(payload) ? payload : [payload];
+        if (items.length === 1) {
+          showPreview(buildStructuredTransaction(items[0]));
+          showView("import");
+          toast("已收到快捷指令数据，请确认入账");
+        } else if (items.length > 1) {
+          const added = addStructuredBatch(items, true);
+          toast(`已通过快捷指令导入 ${added} 笔记录`);
+          showView("home");
+        }
+        handled = true;
+      } catch (error) {
+        console.warn("快捷指令 data 解析失败", error);
+        toast("快捷指令传入的数据格式不正确");
+        handled = true;
+      }
+    } else if (directFields.some((key) => params.has(key))) {
+      const data = Object.fromEntries(directFields.map((key) => [key, params.get(key)]).filter(([, value]) => value !== null));
+      showPreview(buildStructuredTransaction(data));
+      showView("import");
+      toast("已收到快捷指令数据，请确认入账");
+      handled = true;
+    } else if (textParam) {
+      handleRecognizedText(textParam, { source: "shortcut" });
+      handled = true;
+    }
+
+    if (handled) {
+      const cleanHash = ["import", "home", "ledger", "stats"].includes(location.hash.slice(1)) ? location.hash : "#import";
+      history.replaceState(null, "", `${location.pathname}${cleanHash}`);
+    }
+  }
+
+  function addStructuredBatch(items, silent = false) {
+    let count = 0;
+    items.forEach((item) => {
+      const candidate = normalizeTransaction(buildStructuredTransaction(item));
+      if (!(candidate.amount > 0) || findDuplicate(candidate)) return;
+      state.transactions.push(candidate);
+      count += 1;
+    });
+    if (count) saveData();
+    if (!silent) toast(`已导入 ${count} 笔记录`);
+    renderAll();
+    return count;
+  }
+
+  function makeDemoData() {
+    const year = state.selectedMonth.getFullYear();
+    const month = state.selectedMonth.getMonth();
+    const now = new Date();
+    const maxDay = now.getFullYear() === year && now.getMonth() === month ? Math.max(now.getDate(), 1) : new Date(year, month + 1, 0).getDate();
+    const at = (day, hour, minute) => new Date(year, month, Math.min(day, maxDay), hour, minute, 0, 0).toISOString();
+    const base = [
+      ["expense", 18, "瑞幸咖啡", "餐饮", "微信支付", at(3, 9, 12), "生椰拿铁"],
+      ["expense", 6, "地铁出行", "交通", "微信支付", at(4, 8, 25), "上班通勤"],
+      ["expense", 68.5, "盒马鲜生", "购物", "支付宝", at(6, 19, 42), "周末采购"],
+      ["expense", 32, "美团外卖", "餐饮", "支付宝", at(8, 12, 18), "午餐"],
+      ["expense", 25, "滴滴出行", "交通", "微信支付", at(10, 22, 5), "晚间打车"],
+      ["expense", 88, "万达影城", "娱乐", "微信支付", at(13, 19, 30), "电影票"],
+      ["expense", 126, "国家电网", "居住", "银行卡", at(15, 10, 0), "本月电费"],
+      ["expense", 45.8, "肯德基", "餐饮", "支付宝", at(18, 18, 36), "晚餐"],
+      ["expense", 39.9, "当当书店", "学习", "微信支付", at(21, 15, 10), "新书"],
+      ["expense", 16, "蜜雪冰城", "餐饮", "微信支付", at(23, 16, 22), "下午茶"],
+      ["expense", 29, "中国移动", "通讯", "支付宝", at(25, 9, 0), "月度话费"],
+      ["expense", 42, "小吊梨汤", "餐饮", "微信支付", at(28, 19, 16), "朋友聚餐"]
+    ];
+    const transactions = base.map((item, index) => ({
+      id: `demo_${year}_${month}_${index}`,
+      type: item[0],
+      amount: item[1],
+      merchant: item[2],
+      category: item[3],
+      account: item[4],
+      occurredAt: item[5],
+      note: item[6],
+      source: "manual",
+      createdAt: now.toISOString()
+    }));
+    transactions.push({ id: `demo_${year}_${month}_salary`, type: "income", amount: 6800, merchant: "月度工资", category: "工资", account: "银行卡", occurredAt: at(5, 10, 0), note: "演示收入", source: "manual", createdAt: now.toISOString() });
+    return transactions;
+  }
+
+  function loadDemoData() {
+    if (state.transactions.length && !window.confirm("载入演示数据会替换当前全部记录，是否继续？")) return;
+    state.transactions = makeDemoData().map(normalizeTransaction);
+    state.settings.monthlyBudget = 3500;
+    saveData();
+    renderAll();
+    showView("home");
+    toast("已载入本月演示数据");
+  }
+
+  function clearAllData() {
+    if (!state.transactions.length && !state.settings.monthlyBudget) {
+      toast("当前没有数据");
+      return;
+    }
+    if (!window.confirm("确定清除本机全部账目和预算设置吗？此操作无法撤销，建议先备份。")) return;
+    state.transactions = [];
+    state.settings = { monthlyBudget: 0 };
+    saveData();
+    clearPendingPreview();
+    renderAll();
+    toast("本机数据已清除");
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  function backupDate() {
+    const d = new Date();
+    return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+  }
+
+  function exportJson() {
+    const payload = {
+      app: "随手账",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      settings: state.settings,
+      transactions: state.transactions
+    };
+    downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }), `随手账-备份-${backupDate()}.json`);
+    toast("备份文件已生成");
+  }
+
+  function csvCell(value) {
+    return `"${String(value ?? "").replace(/"/g, '""')}"`;
+  }
+
+  function exportCsv() {
+    if (!state.transactions.length) {
+      toast("还没有可导出的记录");
+      return;
+    }
+    const header = ["类型", "金额", "商户/来源", "分类", "支付账户", "日期时间", "备注", "来源"];
+    const sourceMap = { manual: "手动", ocr: "截图识别", shortcut: "快捷指令" };
+    const rows = [...state.transactions]
+      .sort((a, b) => toDate(a.occurredAt) - toDate(b.occurredAt))
+      .map((tx) => [
+        tx.type === "income" ? "收入" : "支出",
+        tx.amount.toFixed(2),
+        tx.merchant,
+        tx.category,
+        tx.account,
+        toDatetimeLocal(tx.occurredAt).replace("T", " "),
+        tx.note,
+        sourceMap[tx.source] || tx.source
+      ].map(csvCell).join(","));
+    const csv = `\ufeff${header.map(csvCell).join(",")}\r\n${rows.join("\r\n")}`;
+    downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `随手账-明细-${backupDate()}.csv`);
+    toast("表格已导出");
+  }
+
+  function restoreJsonFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const payload = JSON.parse(String(reader.result));
+        const items = Array.isArray(payload) ? payload : payload.transactions;
+        if (!Array.isArray(items)) throw new Error("缺少 transactions");
+        const existingIds = new Set(state.transactions.map((tx) => tx.id));
+        let added = 0;
+        items.forEach((raw) => {
+          if (!raw || !(Number(raw.amount) > 0) || !raw.merchant) return;
+          const tx = normalizeTransaction(raw);
+          if (existingIds.has(tx.id)) return;
+          state.transactions.push(tx);
+          existingIds.add(tx.id);
+          added += 1;
+        });
+        if (!state.settings.monthlyBudget && payload.settings?.monthlyBudget) {
+          state.settings.monthlyBudget = Number(payload.settings.monthlyBudget) || 0;
+        }
+        saveData();
+        renderAll();
+        toast(`已合并恢复 ${added} 笔记录`);
+      } catch (error) {
+        console.warn(error);
+        toast("备份文件无法读取，请确认文件格式");
+      } finally {
+        $("#jsonInput").value = "";
+      }
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
+  let toastTimer = null;
+  function toast(message) {
+    const element = $("#toast");
+    element.textContent = message;
+    element.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => element.classList.remove("show"), 2600);
+  }
+
+  function bindEvents() {
+    $("#prevMonth").addEventListener("click", () => {
+      state.selectedMonth = new Date(state.selectedMonth.getFullYear(), state.selectedMonth.getMonth() - 1, 1, 12);
+      renderAll();
+    });
+    $("#nextMonth").addEventListener("click", () => {
+      state.selectedMonth = new Date(state.selectedMonth.getFullYear(), state.selectedMonth.getMonth() + 1, 1, 12);
+      renderAll();
+    });
+    $("#monthLabel").addEventListener("click", () => {
+      state.selectedMonth = startOfMonth(new Date());
+      renderAll();
+      toast("已回到本月");
+    });
+
+    document.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+
+      const go = target.closest("[data-go]");
+      if (go) {
+        showView(go.dataset.go);
+        return;
+      }
+      const viewLink = target.closest("[data-view-link]");
+      if (viewLink) {
+        location.hash = viewLink.dataset.viewLink === "home" ? "" : viewLink.dataset.viewLink;
+        showView(viewLink.dataset.viewLink, false);
+        return;
+      }
+      const modalOpener = target.closest("[data-open-modal]");
+      if (modalOpener) {
+        if (modalOpener.dataset.openModal === "add") openTransactionModal();
+        return;
+      }
+      const close = target.closest("[data-close-modal]");
+      if (close) {
+        closeModal(close.closest(".modal-backdrop"));
+        return;
+      }
+      const row = target.closest("[data-tx-id]");
+      if (row) {
+        editTransaction(row.dataset.txId);
+        return;
+      }
+      const category = target.closest("[data-category]");
+      if (category) {
+        $("#txCategory").value = category.dataset.category;
+        $$("#categoryPicker .category-option").forEach((btn) => btn.classList.toggle("active", btn === category));
+        return;
+      }
+      const typeBtn = target.closest("[data-type]");
+      if (typeBtn) {
+        setFormType(typeBtn.dataset.type);
+        return;
+      }
+      const filter = target.closest("[data-filter]");
+      if (filter) {
+        state.ledgerFilter = filter.dataset.filter;
+        $$("#typeFilters .filter-chip").forEach((btn) => btn.classList.toggle("active", btn === filter));
+        renderLedger();
+        return;
+      }
+      const previewAction = target.closest("[data-preview-action]");
+      if (previewAction) {
+        if (previewAction.dataset.previewAction === "confirm") confirmPendingOcr();
+        else editPendingOcr();
+        return;
+      }
+      if (target.classList.contains("modal-backdrop")) closeModal(target);
+    });
+
+    $("#heroAddBtn").addEventListener("click", () => openTransactionModal());
+    $("#navAdd").addEventListener("click", () => openTransactionModal());
+    $("#summaryBtn").addEventListener("click", showSummary);
+    $("#statsSummaryBtn").addEventListener("click", showSummary);
+    $("#copySummaryBtn").addEventListener("click", copySummary);
+    $("#showGuideBtn").addEventListener("click", () => openModal("#guideModal"));
+    $("#settingsGuideBtn").addEventListener("click", () => openModal("#guideModal"));
+    $("#settingsBtn").addEventListener("click", () => showView("settings"));
+    $("#transactionForm").addEventListener("submit", handleTransactionSubmit);
+    $("#deleteTxBtn").addEventListener("click", deleteCurrentTransaction);
+
+    $("#searchInput").addEventListener("input", (event) => {
+      state.ledgerSearch = event.target.value;
+      renderLedger();
+    });
+
+    $("#parseTextBtn").addEventListener("click", () => handleRecognizedText($("#ocrText").value, { source: "ocr" }));
+    $("#imageInput").addEventListener("change", (event) => recognizeImage(event.target.files?.[0]));
+    $("#removeImageBtn").addEventListener("click", removeImage);
+
+    $("#saveBudgetBtn").addEventListener("click", () => {
+      const value = Number($("#budgetInput").value);
+      if (value < 0 || !Number.isFinite(value)) {
+        toast("请输入有效的预算金额");
+        return;
+      }
+      state.settings.monthlyBudget = Math.round(value * 100) / 100;
+      saveData();
+      renderAll();
+      toast(value > 0 ? `月预算已设为 ${money(value)}` : "已取消月预算");
+    });
+    $("#exportJsonBtn").addEventListener("click", exportJson);
+    $("#exportCsvBtn").addEventListener("click", exportCsv);
+    $("#importJsonBtn").addEventListener("click", () => $("#jsonInput").click());
+    $("#jsonInput").addEventListener("change", (event) => restoreJsonFile(event.target.files?.[0]));
+    $("#demoDataBtn").addEventListener("click", loadDemoData);
+    $("#clearDataBtn").addEventListener("click", clearAllData);
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeModal();
+    });
+    window.addEventListener("hashchange", () => {
+      const hash = location.hash.slice(1);
+      showView(hash || "home", false);
+    });
+  }
+
+  async function registerServiceWorker() {
+    if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+    try {
+      await navigator.serviceWorker.register("./service-worker.js");
+    } catch (error) {
+      console.warn("离线缓存注册失败", error);
+    }
+  }
+
+  function init() {
+    loadData();
+    bindEvents();
+    renderAll();
+    updateGuideUrl();
+    const initialHash = location.hash.slice(1);
+    showView(initialHash || "home", false);
+    processShortcutUrl();
+    registerServiceWorker();
+
+    if (navigator.storage && navigator.storage.persisted) {
+      navigator.storage.persisted().then((persisted) => {
+        if (!persisted && state.transactions.length) $("#storageHint").textContent = `已保存 ${state.transactions.length} 笔 · 请定期备份`;
+      }).catch(() => {});
+    }
+  }
+
+  window.Suishouzhang = Object.freeze({
+    version: "1.0.0",
+    parseReceiptText
+  });
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
