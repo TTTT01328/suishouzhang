@@ -530,10 +530,8 @@
       $("#budgetProgress").classList.remove("over");
     }
 
-    renderInsight(list, total);
     renderCategoryOverview(list);
-    renderRecent(list);
-    renderWeekChart(list);
+    renderHomeDetails(list);
   }
 
   function renderInsight(list, total) {
@@ -661,6 +659,41 @@
       .sort((a, b) => toDate(b.occurredAt) - toDate(a.occurredAt));
   }
 
+  function transactionGroupsHtml(list) {
+    const groups = new Map();
+    list.forEach((tx) => {
+      const key = dateKey(tx.occurredAt);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(tx);
+    });
+    const todayKey = dateKey(new Date());
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayKey = dateKey(yesterday);
+    const weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+    return Array.from(groups.entries()).map(([key, items]) => {
+      const date = toDate(`${key}T12:00:00`);
+      const dayName = key === todayKey ? "今天" : key === yesterdayKey ? "昨天" : `${date.getMonth() + 1}月${date.getDate()}日`;
+      const groupTotal = totals(items);
+      const totalLabel = [groupTotal.expense ? `支 ${money(groupTotal.expense)}` : "", groupTotal.income ? `收 ${money(groupTotal.income)}` : ""].filter(Boolean).join(" · ");
+      return `
+        <section class="ledger-group">
+          <div class="ledger-group-head"><strong>${dayName} · ${weekday[date.getDay()]}</strong><span>${totalLabel}</span></div>
+          <div class="transaction-list">${items.map(transactionRowHtml).join("")}</div>
+        </section>`;
+    }).join("");
+  }
+
+  function renderHomeDetails(list) {
+    $("#homeDetailsCount").textContent = `${list.length} 笔`;
+    if (!list.length) {
+      $("#homeDetailsList").innerHTML = '<div class="list-empty">本期还没有收支记录</div>';
+      return;
+    }
+    const sorted = [...list].sort((a, b) => toDate(b.occurredAt) - toDate(a.occurredAt));
+    $("#homeDetailsList").innerHTML = transactionGroupsHtml(sorted);
+  }
+
   function renderLedger() {
     const list = getLedgerTransactions();
     const total = totals(list);
@@ -674,29 +707,7 @@
       return;
     }
 
-    const groups = new Map();
-    list.forEach((tx) => {
-      const key = dateKey(tx.occurredAt);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(tx);
-    });
-    const todayKey = dateKey(new Date());
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayKey = dateKey(yesterday);
-    const weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-
-    $("#ledgerList").innerHTML = Array.from(groups.entries()).map(([key, items]) => {
-      const date = toDate(`${key}T12:00:00`);
-      const dayName = key === todayKey ? "今天" : key === yesterdayKey ? "昨天" : `${date.getMonth() + 1}月${date.getDate()}日`;
-      const groupTotal = totals(items);
-      const totalLabel = [groupTotal.expense ? `支 ${money(groupTotal.expense)}` : "", groupTotal.income ? `收 ${money(groupTotal.income)}` : ""].filter(Boolean).join(" · ");
-      return `
-        <section class="ledger-group">
-          <div class="ledger-group-head"><strong>${dayName} · ${weekday[date.getDay()]}</strong><span>${totalLabel}</span></div>
-          <div class="transaction-list">${items.map(transactionRowHtml).join("")}</div>
-        </section>`;
-    }).join("");
+    $("#ledgerList").innerHTML = transactionGroupsHtml(list);
   }
 
   function renderStats() {
@@ -2284,7 +2295,7 @@
   }
 
   window.Suishouzhang = Object.freeze({
-    version: "1.6.0",
+    version: "1.7.0",
     parseReceiptText
   });
 
