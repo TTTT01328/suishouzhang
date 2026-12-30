@@ -1,4 +1,4 @@
-const CACHE_NAME = "suishouzhang-static-v12";
+const CACHE_NAME = "suishouzhang-static-v13";
 const APP_SHELL = [
   "./",
   "./index.html",
