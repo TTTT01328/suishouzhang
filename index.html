@@ -170,9 +170,9 @@
               <div class="shortcut-icon" aria-hidden="true"><span></span></div>
               <div class="shortcut-copy">
                 <p class="eyebrow light">推荐方式</p>
-                <h2>把“识别截图”放进共享表单</h2>
-                <p>付款截图后点“共享 → 识别截图”，苹果自带的文字识别会提取内容，并打开这里等待你确认。</p>
-                <button class="light-solid-btn" type="button" id="showGuideBtn">查看快捷指令设置</button>
+                <h2>用快捷指令直接自动记账</h2>
+                <p>截屏后由苹果系统 OCR 直接写入云账本；主屏幕打开时自动同步，不必再手动粘贴或确认。</p>
+                <button class="light-solid-btn" type="button" id="showGuideBtn">查看自动快捷指令设置</button>
               </div>
             </section>
 
@@ -309,14 +309,21 @@
           <aside class="stack">
             <section class="panel cloud-card">
               <span class="cloud-art" aria-hidden="true">☁</span>
-              <p class="eyebrow">下一阶段</p>
-              <h2>多设备与微信查看</h2>
-              <p>当前版本通过“复制月报”把汇总粘贴到微信。要让家人共同查看，可继续接入云数据库并做一个微信小程序只读看板。</p>
-              <div class="roadmap-list">
-                <span><i>1</i>云同步 API</span>
-                <span><i>2</i>家庭共享账本</span>
-                <span><i>3</i>微信小程序看板</span>
-              </div>
+              <p class="eyebrow">自动记账</p>
+              <h2>云同步</h2>
+              <p>输入一次同步密钥后，快捷指令可以直接记账；主屏幕、Safari 和这台设备上的手动修改会自动合并。</p>
+              <form class="cloud-form" id="syncForm">
+                <label class="field">
+                  <span>同步密钥</span>
+                  <input id="syncTokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴快捷指令使用的同步密钥">
+                </label>
+                <div class="sync-status" id="syncStatusBadge"><i></i><span id="syncStatusText">尚未连接云端</span></div>
+                <button class="primary-btn full-btn" id="saveSyncBtn" type="button">连接并同步</button>
+                <div class="sync-secondary-actions">
+                  <button class="secondary-btn" id="syncNowBtn" type="button">立即同步</button>
+                  <button class="secondary-btn" id="disconnectSyncBtn" type="button">断开本设备</button>
+                </div>
+              </form>
               <button class="secondary-btn full-btn" id="settingsGuideBtn" type="button">查看快捷指令设置</button>
             </section>
           </aside>
@@ -427,21 +434,21 @@
       <div class="modal-heading">
         <div>
           <p class="eyebrow">iPhone 设置</p>
-          <h2 id="guideModalTitle">制作“截图记账”快捷指令</h2>
+          <h2 id="guideModalTitle">制作“自动记账”快捷指令</h2>
         </div>
         <button class="modal-close" type="button" data-close-modal aria-label="关闭">×</button>
       </div>
       <div class="guide-body">
-        <div class="guide-note">先把这个网页部署到 HTTPS 地址并添加到主屏幕，再把下面的地址填入快捷指令。本机 `file://` 地址不能从快捷指令打开。</div>
+        <div class="guide-note">自动模式使用云账本。第一次先在“设置 → 云同步”输入同步密钥；之后快捷指令只负责截屏、OCR 和发送，不需要打开随手账。</div>
         <ol class="steps-list">
-          <li><b>打开“快捷指令”App</b><span>新建快捷指令，命名为“截图记账”。</span></li>
-          <li><b>开启共享表单</b><span>在详情中启用“在共享表单中显示”，接收“图像”。</span></li>
-          <li><b>添加“从图像中提取文本”</b><span>把共享输入连接给它。这是苹果系统自带的离线 OCR。</span></li>
-          <li><b>添加“URL 编码”</b><span>把提取出的文本编码，避免换行和符号破坏网址。</span></li>
-          <li><b>添加“打开 URL”</b><span>地址填：<code id="shortcutUrlExample">https://你的域名/?text=</code>，后面接“URL 编码后的文本”。</span></li>
-          <li><b>保存并测试</b><span>在相册中打开支付截图，点“共享 → 截图记账”，网页会打开并显示可编辑的入账预览。</span></li>
+          <li><b>新建快捷指令</b><span>命名为“自动记账”，并在详情中绑定到背面轻点或操作按钮。</span></li>
+          <li><b>添加“截屏”</b><span>它会截取当前支付成功页面，并输出图像。</span></li>
+          <li><b>添加“从图像中提取文本”</b><span>把上一步截屏图像连接给它，使用苹果系统 OCR。</span></li>
+          <li><b>添加“获取 URL 内容”</b><span>URL 填 <code id="shortcutApiUrl">https://suishouzhang-api.pages.dev/api/ingest</code>，方法选 POST。</span></li>
+          <li><b>设置请求头和 JSON</b><span>添加请求头 X-Sync-Token，值填设置页里的同步密钥；请求体选 JSON，添加字段 text，值选择提取出的文本。</span></li>
+          <li><b>显示通知并测试</b><span>添加“显示通知”，内容可选择“URL 内容”来查看结果。停留在支付成功页触发快捷指令，云端会自动识别并保存。</span></li>
         </ol>
-        <div class="guide-note warm">想更快启动：可以把这个快捷指令绑定到背面的轻点、操作按钮或主屏幕。iOS 不允许监听其他 App 的支付结果，因此付款后仍需触发截图或快捷指令。</div>
+        <div class="guide-note warm">主屏幕与 Safari 都只需输入一次同一个同步密钥。快捷指令自动入账后，打开主屏幕版本或在两者间切换时，会自动拉取最新记录。iOS 仍不允许自动监听支付结果，所以付款成功后需要你触发一次背面轻点或操作按钮。</div>
       </div>
       <div class="modal-actions">
         <span class="spacer"></span>
