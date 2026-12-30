@@ -444,9 +444,9 @@
           <li><b>新建快捷指令</b><span>命名为“自动记账”，并在详情中绑定到背面轻点或操作按钮。</span></li>
           <li><b>添加“截屏”</b><span>它会截取当前支付成功页面，并输出图像。</span></li>
           <li><b>添加“从图像中提取文本”</b><span>把上一步截屏图像连接给它，使用苹果系统 OCR。</span></li>
-          <li><b>添加“获取 URL 内容”</b><span>URL 填 <code id="shortcutApiUrl">https://suishouzhang-api.pages.dev/api/ingest</code>，方法选 POST。</span></li>
+          <li><b>添加“获取 URL 内容”</b><span>URL 填 <code id="shortcutApiUrl">https://suishouzhang-api.pages.dev/api/ingest?format=text</code>，方法选 POST。</span></li>
           <li><b>设置请求头和 JSON</b><span>添加请求头 X-Sync-Token，值填设置页里的同步密钥；请求体选 JSON，添加字段 text，值选择提取出的文本。</span></li>
-          <li><b>显示通知并测试</b><span>添加“显示通知”，内容可选择“URL 内容”来查看结果。停留在支付成功页触发快捷指令，云端会自动识别并保存。</span></li>
+          <li><b>显示通知并测试</b><span>添加“显示通知”，内容选择“URL 内容”；它会直接显示“已记账：商户 ¥金额”。停留在支付成功页触发快捷指令，云端会自动识别并保存。</span></li>
         </ol>
         <div class="guide-note warm">主屏幕与 Safari 都只需输入一次同一个同步密钥。快捷指令自动入账后，打开主屏幕版本或在两者间切换时，会自动拉取最新记录。iOS 仍不允许自动监听支付结果，所以付款成功后需要你触发一次背面轻点或操作按钮。</div>
       </div>
