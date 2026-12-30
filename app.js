@@ -1038,7 +1038,7 @@
 
   function updateGuideUrl() {
     const endpoint = $("#shortcutApiUrl");
-    if (endpoint) endpoint.textContent = `${SYNC_API_URL}/api/ingest`;
+    if (endpoint) endpoint.textContent = `${SYNC_API_URL}/api/ingest?format=text`;
   }
 
   function showPreview(result) {
