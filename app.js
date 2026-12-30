@@ -2112,7 +2112,6 @@
       if (target.classList.contains("modal-backdrop")) closeModal(target);
     });
 
-    $("#heroAddBtn").addEventListener("click", () => openTransactionModal());
     $("#navAdd").addEventListener("click", () => openTransactionModal());
     $("#summaryBtn").addEventListener("click", showSummary);
     $("#statsSummaryBtn").addEventListener("click", showSummary);
@@ -2295,7 +2294,7 @@
   }
 
   window.Suishouzhang = Object.freeze({
-    version: "1.7.0",
+    version: "1.7.1",
     parseReceiptText
   });
 
