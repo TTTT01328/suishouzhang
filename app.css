@@ -1008,6 +1008,18 @@ svg {
 
 .ocr-textarea:focus { border-color: #9eb5a9; background: #fff; }
 
+.ocr-action-row {
+  display: grid;
+  grid-template-columns: 0.72fr 1.28fr;
+  gap: 8px;
+}
+
+.ocr-action-row button {
+  width: 100%;
+  padding-right: 10px;
+  padding-left: 10px;
+}
+
 .preview-panel {
   min-height: 220px;
 }
