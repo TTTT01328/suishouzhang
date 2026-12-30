@@ -1337,6 +1337,33 @@ svg {
   background: rgba(255, 255, 255, 0.58);
 }
 
+.field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.field-head > span { color: var(--muted); font-size: 10px; font-weight: 620; }
+
+.paste-chip {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #e3eed9;
+  color: var(--green-3);
+  font-size: 10px;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+
+.cloud-form input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+
+.cloud-form .primary-btn { touch-action: manipulation; }
+
 .sync-status {
   display: flex;
   align-items: center;
