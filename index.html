@@ -171,7 +171,7 @@
               <div class="shortcut-copy">
                 <p class="eyebrow light">推荐方式</p>
                 <h2>用快捷指令直接自动记账</h2>
-                <p>截屏后由苹果系统 OCR 直接写入云账本；主屏幕打开时自动同步，不必再手动粘贴或确认。</p>
+                <p>截屏后直接上传到工具云端识别，自动提取金额、商户、分类并写入账本；不需要在快捷指令里提取文字。</p>
                 <button class="light-solid-btn" type="button" id="showGuideBtn">查看自动快捷指令设置</button>
               </div>
             </section>
@@ -445,13 +445,13 @@
         <div class="guide-note">自动模式使用云账本。第一次先在“设置 → 云同步”输入同步密钥；之后快捷指令只负责截屏、OCR 和发送，不需要打开随手账。</div>
         <ol class="steps-list">
           <li><b>新建快捷指令</b><span>命名为“自动记账”，并在详情中绑定到背面轻点或操作按钮。</span></li>
-          <li><b>添加“截屏”</b><span>它会截取当前支付成功页面，并输出图像。</span></li>
-          <li><b>添加“从图像中提取文本”</b><span>把上一步截屏图像连接给它，使用苹果系统 OCR。</span></li>
-          <li><b>添加“获取 URL 内容”</b><span>URL 填 <code id="shortcutApiUrl">https://suishouzhang-api.pages.dev/api/ingest?format=text</code>，方法选 POST。</span></li>
-          <li><b>设置请求头和 JSON</b><span>添加请求头 X-Sync-Token，值填设置页里的同步密钥；请求体选 JSON，添加字段 text，值选择提取出的文本。</span></li>
-          <li><b>显示通知并测试</b><span>添加“显示通知”，内容选择“URL 内容”；它会直接显示“已记账：商户 ¥金额”。停留在支付成功页触发快捷指令，云端会自动识别并保存。</span></li>
+          <li><b>添加“截屏”</b><span>它会截取当前支付成功页面，并输出图片。</span></li>
+          <li><b>添加“获取 URL 内容”</b><span>URL 填 <code id="shortcutApiUrl">https://suishouzhang-api.pages.dev/api/ingest-image?format=text</code>，方法选 POST。</span></li>
+          <li><b>设置请求头</b><span>添加请求头 X-Sync-Token，值填设置页里的同步密钥。</span></li>
+          <li><b>请求体选择 File</b><span>请求体类型选 File / 文件，文件值选择上一步的截屏图片。无需添加“从图像中提取文本”。</span></li>
+          <li><b>显示通知并测试</b><span>添加“显示通知”，内容选择“URL 内容”；“已记账：商户 ¥金额”说明图片已经过工具识别并保存。</span></li>
         </ol>
-        <div class="guide-note warm">主屏幕与 Safari 都只需输入一次同一个同步密钥。快捷指令自动入账后，打开主屏幕版本或在两者间切换时，会自动拉取最新记录。iOS 仍不允许自动监听支付结果，所以付款成功后需要你触发一次背面轻点或操作按钮。</div>
+        <div class="guide-note warm">支付截图会上传到 Cloudflare 的随手账识别接口，由 Qwen 视觉模型在云端识别，原始截图不会保存在账本中。iOS 仍不允许自动监听支付结果，所以付款成功后需要你触发一次背面轻点或操作按钮。</div>
       </div>
       <div class="modal-actions">
         <span class="spacer"></span>
