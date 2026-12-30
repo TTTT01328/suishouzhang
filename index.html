@@ -43,106 +43,56 @@
 
     <main>
       <section class="view active" id="view-home" data-view="home">
-        <div class="hero-card">
+        <div class="home-overview-card">
           <div class="hero-orb orb-a"></div>
           <div class="hero-orb orb-b"></div>
-          <div class="hero-top">
+          <div class="overview-main">
+            <div class="hero-top">
+              <div>
+                <p class="eyebrow light">本期支出</p>
+                <div class="hero-amount" id="monthExpense">¥0.00</div>
+              </div>
+              <button class="ghost-chip light-chip" id="summaryBtn" type="button">生成简报</button>
+            </div>
+            <div class="budget-block">
+              <div class="budget-copy">
+                <span id="budgetStatus">未设置月预算</span>
+                <span id="budgetPercent"></span>
+              </div>
+              <div class="progress-track"><i id="budgetProgress"></i></div>
+            </div>
+            <div class="hero-stats">
+              <div><span>本期收入</span><strong id="monthIncome">¥0.00</strong></div>
+              <div><span>结余</span><strong id="monthBalance">¥0.00</strong></div>
+              <div><span>共记录</span><strong id="monthCount">0 笔</strong></div>
+            </div>
+            <button class="hero-add" id="heroAddBtn" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              记一笔
+            </button>
+          </div>
+          <div class="overview-categories">
+            <div class="overview-category-head">
+              <div>
+                <p class="eyebrow light">支出分布</p>
+                <h3>钱都花在哪儿</h3>
+              </div>
+              <button class="overview-link" type="button" data-go="stats">详细分析 ›</button>
+            </div>
+            <div class="category-overview" id="categoryOverview"></div>
+          </div>
+        </div>
+
+        <section class="panel home-details-panel">
+          <div class="panel-heading home-details-heading">
             <div>
-              <p class="eyebrow light">本月支出</p>
-              <div class="hero-amount" id="monthExpense">¥0.00</div>
+              <p class="eyebrow">本期明细</p>
+              <h2>全部收支记录</h2>
             </div>
-            <button class="ghost-chip light-chip" id="summaryBtn" type="button">生成简报</button>
+            <span class="home-details-count" id="homeDetailsCount">0 笔</span>
           </div>
-          <div class="budget-block">
-            <div class="budget-copy">
-              <span id="budgetStatus">未设置月预算</span>
-              <span id="budgetPercent"></span>
-            </div>
-            <div class="progress-track"><i id="budgetProgress"></i></div>
-          </div>
-          <div class="hero-stats">
-            <div><span>本月收入</span><strong id="monthIncome">¥0.00</strong></div>
-            <div><span>结余</span><strong id="monthBalance">¥0.00</strong></div>
-            <div><span>共记录</span><strong id="monthCount">0 笔</strong></div>
-          </div>
-          <button class="hero-add" id="heroAddBtn" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            记一笔
-          </button>
-        </div>
-
-        <div class="dashboard-grid">
-          <div class="stack">
-            <section class="panel insight-panel" id="insightPanel"></section>
-
-            <section class="panel">
-              <div class="panel-heading">
-                <div>
-                  <p class="eyebrow">支出分布</p>
-                  <h2>钱都花在哪儿</h2>
-                </div>
-                <button class="text-btn" type="button" data-go="stats">查看分析</button>
-              </div>
-              <div class="category-overview" id="categoryOverview"></div>
-            </section>
-
-            <section class="panel">
-              <div class="panel-heading tight">
-                <div>
-                  <p class="eyebrow">账单周期</p>
-                  <h2>每月起始时间</h2>
-                </div>
-              </div>
-              <p class="muted small section-lead">例如设为 15 日，本月账期为 15 日到次月 14 日，首页、预算和分析会一起切换。</p>
-              <div class="budget-form">
-                <label class="cycle-select"><span>每月</span><select id="cycleStartInput" aria-label="每月账单起始日"></select><span>日起账</span></label>
-                <button class="primary-btn compact-btn" id="saveCycleBtn" type="button">保存周期</button>
-              </div>
-              <p class="cycle-preview" id="cyclePreview"></p>
-            </section>
-
-            <section class="panel">
-              <div class="panel-heading">
-                <div>
-                  <p class="eyebrow">最近记录</p>
-                  <h2>本月明细</h2>
-                </div>
-                <button class="text-btn" type="button" data-go="ledger">全部明细</button>
-              </div>
-              <div class="transaction-list compact" id="recentList"></div>
-            </section>
-          </div>
-
-          <aside class="stack desktop-side">
-            <section class="panel quick-panel">
-              <p class="eyebrow">快捷入口</p>
-              <h2>付款后，截图就记</h2>
-              <p class="muted small">让 iPhone 快捷指令识别支付截图，并自动打开随手账确认入账。</p>
-              <div class="quick-actions">
-                <button class="action-tile green" type="button" data-go="import">
-                  <span class="tile-icon">⌁</span>
-                  <span><strong>识别截图</strong><small>上传或粘贴识别文字</small></span>
-                  <b>›</b>
-                </button>
-                <button class="action-tile" type="button" data-open-modal="add">
-                  <span class="tile-icon">＋</span>
-                  <span><strong>手动记账</strong><small>金额、分类、账户</small></span>
-                  <b>›</b>
-                </button>
-              </div>
-            </section>
-
-            <section class="panel week-panel">
-              <div class="panel-heading tight">
-                <div>
-                  <p class="eyebrow">消费节奏</p>
-                  <h2>每周支出</h2>
-                </div>
-              </div>
-              <div class="week-chart" id="weekChart"></div>
-            </section>
-          </aside>
-        </div>
+          <div class="ledger-groups home-detail-list" id="homeDetailsList"></div>
+        </section>
       </section>
 
       <section class="view" id="view-ledger" data-view="ledger">
@@ -279,6 +229,21 @@
 
         <div class="settings-grid">
           <div class="stack">
+            <section class="panel">
+              <div class="panel-heading tight">
+                <div>
+                  <p class="eyebrow">账单周期</p>
+                  <h2>每月起始时间</h2>
+                </div>
+              </div>
+              <p class="muted small section-lead">例如设为 15 日，本期账期为 15 日到次月 14 日，首页、预算和分析会一起切换。</p>
+              <div class="budget-form">
+                <label class="cycle-select"><span>每月</span><select id="cycleStartInput" aria-label="每月账单起始日"></select><span>日起账</span></label>
+                <button class="primary-btn compact-btn" id="saveCycleBtn" type="button">保存周期</button>
+              </div>
+              <p class="cycle-preview" id="cyclePreview"></p>
+            </section>
+
             <section class="panel">
               <div class="panel-heading tight">
                 <div>
