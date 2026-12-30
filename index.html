@@ -327,6 +327,9 @@
                   <button class="secondary-btn" id="disconnectSyncBtn" type="button">断开本设备</button>
                 </div>
               </form>
+              <div class="account-admin-entry hidden" id="accountAdminArea">
+                <button class="secondary-btn full-btn" id="openAccountManagerBtn" type="button">管理朋友账号与权限</button>
+              </div>
               <button class="secondary-btn full-btn" id="settingsGuideBtn" type="button">查看快捷指令设置</button>
             </section>
           </aside>
@@ -456,6 +459,44 @@
       <div class="modal-actions">
         <span class="spacer"></span>
         <button class="primary-btn" type="button" data-close-modal>我知道了</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="accountModal" aria-hidden="true">
+    <section class="modal-sheet account-sheet" role="dialog" aria-modal="true" aria-labelledby="accountModalTitle">
+      <div class="sheet-handle"></div>
+      <div class="modal-heading">
+        <div>
+          <p class="eyebrow">仅管理员可见</p>
+          <h2 id="accountModalTitle">朋友账号与权限</h2>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="关闭">×</button>
+      </div>
+      <div class="account-manager-body">
+        <div class="guide-note">每个朋友拥有独立账本和独立同步密钥，只能读取、修改、删除自己的记录。你的管理员密钥不会提供给朋友。</div>
+        <form class="create-account-form" id="createAccountForm">
+          <label class="field">
+            <span>新账号名称</span>
+            <input id="newAccountName" type="text" maxlength="40" autocomplete="off" placeholder="例如：小王" required>
+          </label>
+          <button class="primary-btn compact-btn" id="createAccountBtn" type="submit">创建账号</button>
+        </form>
+        <div class="invite-token-box hidden" id="newAccountTokenBox">
+          <p class="eyebrow">新账号密钥 · 只显示这一次</p>
+          <strong id="newAccountTokenTitle"></strong>
+          <code id="newAccountTokenValue"></code>
+          <div class="invite-actions">
+            <button class="primary-btn compact-btn" id="copyAccountInviteBtn" type="button">复制给朋友</button>
+            <button class="secondary-btn compact-btn" id="hideAccountTokenBtn" type="button">我已保存</button>
+          </div>
+        </div>
+        <div class="account-list-heading"><strong>现有账号</strong><span id="accountCountLabel"></span></div>
+        <div class="account-list" id="accountList"></div>
+      </div>
+      <div class="modal-actions">
+        <span class="spacer"></span>
+        <button class="primary-btn" type="button" data-close-modal>关闭</button>
       </div>
     </section>
   </div>
