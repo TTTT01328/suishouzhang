@@ -313,12 +313,15 @@
               <h2>云同步</h2>
               <p>输入一次同步密钥后，快捷指令可以直接记账；主屏幕、Safari 和这台设备上的手动修改会自动合并。</p>
               <form class="cloud-form" id="syncForm">
-                <label class="field">
-                  <span>同步密钥</span>
-                  <input id="syncTokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴快捷指令使用的同步密钥">
-                </label>
+                <div class="field">
+                  <div class="field-head">
+                    <span>同步密钥</span>
+                    <button class="paste-chip" id="pasteSyncTokenBtn" type="button">粘贴密钥</button>
+                  </div>
+                  <input id="syncTokenInput" type="text" inputmode="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="粘贴快捷指令使用的同步密钥">
+                </div>
                 <div class="sync-status" id="syncStatusBadge"><i></i><span id="syncStatusText">尚未连接云端</span></div>
-                <button class="primary-btn full-btn" id="saveSyncBtn" type="button">连接并同步</button>
+                <button class="primary-btn full-btn" id="saveSyncBtn" type="submit">连接并同步</button>
                 <div class="sync-secondary-actions">
                   <button class="secondary-btn" id="syncNowBtn" type="button">立即同步</button>
                   <button class="secondary-btn" id="disconnectSyncBtn" type="button">断开本设备</button>
