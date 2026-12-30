@@ -54,7 +54,7 @@
     transactions: [],
     deletions: [],
     settings: { monthlyBudget: 0, updatedAt: EPOCH_ISO },
-    sync: { token: "", lastSyncAt: null, lastError: null, syncing: false, timer: null },
+    sync: { token: "", lastSyncAt: null, lastError: null, syncing: false, timer: null, account: null, invite: null },
     selectedMonth: startOfMonth(new Date()),
     currentView: "home",
     ledgerFilter: "all",
@@ -151,6 +151,7 @@
       const data = JSON.parse(localStorage.getItem(SYNC_STORE_KEY) || "{}");
       state.sync.token = typeof data.token === "string" ? data.token : "";
       state.sync.lastSyncAt = data.lastSyncAt || null;
+      state.sync.account = data.account && typeof data.account === "object" ? data.account : null;
     } catch (error) {
       console.warn("读取同步配置失败", error);
     }
@@ -160,7 +161,8 @@
     try {
       localStorage.setItem(SYNC_STORE_KEY, JSON.stringify({
         token: state.sync.token,
-        lastSyncAt: state.sync.lastSyncAt
+        lastSyncAt: state.sync.lastSyncAt,
+        account: state.sync.account
       }));
     } catch (error) {
       console.warn("保存同步配置失败", error);
@@ -245,7 +247,8 @@
     } else if (connected && state.sync.lastSyncAt) {
       badge.classList.add("connected");
       const date = toDate(state.sync.lastSyncAt);
-      status.textContent = `已同步 · ${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+      const accountLabel = state.sync.account?.name ? `${state.sync.account.name} · ` : "";
+      status.textContent = `${accountLabel}已同步 · ${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
     } else if (connected) {
       badge.classList.add("connected");
       status.textContent = "已连接，等待首次同步";
@@ -258,6 +261,7 @@
     syncNow.disabled = !connected || state.sync.syncing;
     disconnect.disabled = !connected || state.sync.syncing;
     syncNow.textContent = state.sync.syncing ? "同步中…" : "立即同步";
+    $("#accountAdminArea").classList.toggle("hidden", !(connected && state.sync.account?.isAdmin));
   }
 
   function scheduleCloudSync(delay = 550) {
@@ -310,6 +314,7 @@
         monthlyBudget: Number(serverSettings.monthlyBudget) || 0,
         updatedAt: settingsUpdatedAt
       };
+      state.sync.account = data.account && typeof data.account === "object" ? data.account : null;
       state.sync.lastSyncAt = data.syncedAt || new Date().toISOString();
       state.sync.lastError = null;
       saveSyncConfig();
@@ -338,6 +343,106 @@
     const index = state.deletions.findIndex((item) => item.id === id);
     if (index >= 0) state.deletions.splice(index, 1, { id, deletedAt });
     else state.deletions.push({ id, deletedAt });
+  }
+
+  async function adminApi(path, options = {}) {
+    if (!state.sync.token || !state.sync.account?.isAdmin) throw new Error("需要管理员权限");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const headers = { "X-Sync-Token": state.sync.token };
+      if (options.body) headers["Content-Type"] = "application/json";
+      const response = await fetch(`${SYNC_API_URL}${path}`, {
+        method: options.method || "GET",
+        headers,
+        body: options.body ? JSON.stringify(options.body) : undefined,
+        signal: controller.signal
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || `请求失败（${response.status}）`);
+      return data;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function showAccountInvite(name, token) {
+    state.sync.invite = { name, token };
+    $("#newAccountTokenTitle").textContent = `${name} 的同步密钥`;
+    $("#newAccountTokenValue").textContent = token;
+    $("#newAccountTokenBox").classList.remove("hidden");
+    $("#newAccountTokenBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function renderAccountList(accounts) {
+    $("#accountCountLabel").textContent = `${accounts.length} 个账号`;
+    $("#accountList").innerHTML = accounts.map((account) => {
+      const initial = (account.name || "账").trim().charAt(0).toUpperCase() || "账";
+      const stateLabel = account.enabled ? "启用" : "已停用";
+      let actions = '<span class="account-self">管理员</span>';
+      if (account.id !== "owner") {
+        actions = `
+          <button class="account-action" type="button" data-account-action="rotate" data-account-id="${escapeHtml(account.id)}" data-account-name="${escapeHtml(account.name)}">重置密钥</button>
+          <button class="account-action" type="button" data-account-action="${account.enabled ? "disable" : "enable"}" data-account-id="${escapeHtml(account.id)}" data-account-name="${escapeHtml(account.name)}">${account.enabled ? "停用" : "启用"}</button>
+          <button class="account-action danger" type="button" data-account-action="delete" data-account-id="${escapeHtml(account.id)}" data-account-name="${escapeHtml(account.name)}">删除</button>`;
+      }
+      return `
+        <div class="account-item">
+          <span class="account-avatar">${escapeHtml(initial)}</span>
+          <div class="account-meta">
+            <strong>${escapeHtml(account.name)}${account.isAdmin ? " · 管理员" : ""}</strong>
+            <span><i class="account-state ${account.enabled ? "" : "disabled"}"></i>${stateLabel} · ${account.transactionCount || 0} 笔记录</span>
+          </div>
+          <div class="account-actions">${actions}</div>
+        </div>`;
+    }).join("");
+  }
+
+  async function loadAdminAccounts() {
+    const list = $("#accountList");
+    list.innerHTML = '<div class="list-empty">正在加载账号…</div>';
+    try {
+      const data = await adminApi("/api/admin/accounts");
+      renderAccountList(data.accounts || []);
+    } catch (error) {
+      console.warn("加载账号失败", error);
+      list.innerHTML = `<div class="list-empty">${escapeHtml(error.message || "加载失败")}</div>`;
+      toast(error.message || "加载账号失败");
+    }
+  }
+
+  function openAccountManager() {
+    state.sync.invite = null;
+    $("#newAccountTokenBox").classList.add("hidden");
+    $("#createAccountForm").reset();
+    openModal("#accountModal");
+    loadAdminAccounts();
+  }
+
+  async function handleAccountAction(button) {
+    const id = button.dataset.accountId;
+    const action = button.dataset.accountAction;
+    const name = button.dataset.accountName || "朋友";
+    if (!id || !action) return;
+    const messages = {
+      rotate: `重置“${name}”的同步密钥？旧密钥会立即失效，朋友需要用新密钥重新连接。`,
+      disable: `停用“${name}”？该账号的同步密钥会立即失效，数据仍会保留。`,
+      enable: `重新启用“${name}”？`,
+      delete: `永久删除“${name}”及其全部账目？此操作无法撤销。`
+    };
+    if (!window.confirm(messages[action] || "确定继续吗？")) return;
+    button.disabled = true;
+    try {
+      const data = await adminApi(`/api/admin/accounts/${encodeURIComponent(id)}/${action}`, { method: "POST", body: {} });
+      if (data.token) showAccountInvite(name, data.token);
+      toast(action === "rotate" ? "新密钥已生成，请立即保存" : action === "delete" ? "账号已永久删除" : action === "disable" ? "账号已停用" : "账号已启用");
+      await loadAdminAccounts();
+    } catch (error) {
+      console.warn("账号操作失败", error);
+      toast(error.message || "账号操作失败");
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function categoryTotals(list, type = "expense") {
@@ -688,6 +793,10 @@
     modal.setAttribute("aria-hidden", "true");
     if (!$(".modal-backdrop.open")) document.body.classList.remove("modal-open");
     if (modal.id === "transactionModal") state.modalFromPreview = false;
+    if (modal.id === "accountModal") {
+      state.sync.invite = null;
+      $("#newAccountTokenBox").classList.add("hidden");
+    }
   }
 
   function renderCategoryPicker(type, selected) {
@@ -1707,9 +1816,49 @@
       state.sync.token = "";
       state.sync.lastSyncAt = null;
       state.sync.lastError = null;
+      state.sync.account = null;
+      state.sync.invite = null;
       saveSyncConfig();
       renderAll();
       toast("本设备已断开云同步");
+    });
+    $("#openAccountManagerBtn").addEventListener("click", openAccountManager);
+    $("#createAccountForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = $("#createAccountBtn");
+      const name = $("#newAccountName").value.trim();
+      if (!name) {
+        toast("请输入账号名称");
+        return;
+      }
+      button.disabled = true;
+      try {
+        const data = await adminApi("/api/admin/accounts", { method: "POST", body: { name } });
+        $("#createAccountForm").reset();
+        showAccountInvite(data.account.name, data.token);
+        await loadAdminAccounts();
+        toast("朋友账号已创建，请复制密钥给朋友");
+      } catch (error) {
+        console.warn("创建账号失败", error);
+        toast(error.message || "创建账号失败");
+      } finally {
+        button.disabled = false;
+      }
+    });
+    $("#accountList").addEventListener("click", (event) => {
+      const button = event.target instanceof Element ? event.target.closest("[data-account-action]") : null;
+      if (button) handleAccountAction(button);
+    });
+    $("#copyAccountInviteBtn").addEventListener("click", async () => {
+      if (!state.sync.invite) return;
+      const invite = `随手账地址：https://tttt01328.github.io/suishouzhang/\n\n同步密钥：${state.sync.invite.token}\n\n使用步骤：在 iPhone Safari 打开地址 → 添加到主屏幕 → 打开随手账 → 设置 → 云同步 → 粘贴密钥 → 连接并同步。`;
+      const ok = await copyText(invite);
+      toast(ok ? "邀请内容已复制，可发送给朋友" : "复制失败，请长按密钥手动复制");
+    });
+    $("#hideAccountTokenBtn").addEventListener("click", () => {
+      state.sync.invite = null;
+      $("#newAccountTokenBox").classList.add("hidden");
+      toast("密钥已隐藏");
     });
     $("#exportJsonBtn").addEventListener("click", exportJson);
     $("#exportCsvBtn").addEventListener("click", exportCsv);
@@ -1762,7 +1911,7 @@
   }
 
   window.Suishouzhang = Object.freeze({
-    version: "1.3.0",
+    version: "1.4.0",
     parseReceiptText
   });
 
