@@ -1049,7 +1049,7 @@
 
   function updateGuideUrl() {
     const endpoint = $("#shortcutApiUrl");
-    if (endpoint) endpoint.textContent = `${SYNC_API_URL}/api/ingest?format=text`;
+    if (endpoint) endpoint.textContent = `${SYNC_API_URL}/api/ingest-image?format=text`;
   }
 
   function showPreview(result) {
@@ -1762,7 +1762,7 @@
   }
 
   window.Suishouzhang = Object.freeze({
-    version: "1.2.0",
+    version: "1.3.0",
     parseReceiptText
   });
 
