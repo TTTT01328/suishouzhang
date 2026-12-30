@@ -129,14 +129,34 @@
     const isFuture = nowMidnight < startMidnight;
     const remainingDays = isCurrent ? Math.max(1, Math.floor((endMidnight - nowMidnight) / 86400000)) : isFuture ? totalDays : 0;
     let dailyAvailable = null;
-    if (budget > 0 && (isCurrent || isFuture)) {
-      dailyAvailable = Math.max(0, remaining) / Math.max(1, remainingDays);
+    let futureDailyAvailable = null;
+    let todaySpent = 0;
+    let todayAllowance = null;
+    let todayOverspent = false;
+    let todaySpendPercent = 0;
+    if (isCurrent) {
+      const todayKey = dateKey(now);
+      todaySpent = list
+        .filter((tx) => tx.type === "expense" && dateKey(tx.occurredAt) === todayKey)
+        .reduce((sum, tx) => sum + tx.amount, 0);
+      todaySpent = Math.round(todaySpent * 100) / 100;
+      if (budget > 0) {
+        todayAllowance = Math.max(0, remaining + todaySpent) / Math.max(1, remainingDays);
+        dailyAvailable = Math.max(0, todayAllowance - todaySpent);
+        todayOverspent = remaining < 0 || todaySpent > todayAllowance + 0.005;
+        todaySpendPercent = todayAllowance > 0 ? todaySpent / todayAllowance * 100 : todayOverspent ? 100 : 0;
+        if (remainingDays > 1) futureDailyAvailable = Math.max(0, remaining - dailyAvailable) / (remainingDays - 1);
+        else futureDailyAvailable = dailyAvailable;
+      }
+    } else if (isFuture && budget > 0) {
+      dailyAvailable = Math.max(0, remaining) / Math.max(1, totalDays);
+      futureDailyAvailable = dailyAvailable;
     }
     return {
       period, list, total, budget, remaining, remainingDays, totalDays, isCurrent, isFuture,
       spentPercent: budget > 0 ? Math.round((total.expense / budget) * 100) : 0,
       remainingPercent: budget > 0 ? Math.max(0, Math.min(100, Math.round((remaining / budget) * 100))) : 0,
-      dailyAvailable
+      dailyAvailable, futureDailyAvailable, todaySpent, todayAllowance, todayOverspent, todaySpendPercent
     };
   }
 
@@ -570,17 +590,30 @@
     const metrics = budgetMetricsForAnchor(currentPeriodAnchor());
     const button = $("#todayAvailableBtn");
     const amount = $("#todayAvailableAmount");
+    const detail = $("#todayAvailableDetail");
+    const ringValue = $("#todayRingValue");
+    const ringLabel = $("#todayRingLabel");
     if (!button || !amount) return;
-    button.classList.toggle("overspent", metrics.budget > 0 && metrics.remaining < 0);
+    const progress = Math.max(0, Math.min(100, metrics.todaySpendPercent || 0));
+    button.classList.toggle("overspent", metrics.todayOverspent);
+    button.classList.toggle("near-limit", !metrics.todayOverspent && metrics.budget > 0 && progress >= 85);
+    ringValue.style.strokeDashoffset = String(100 - progress);
     if (!metrics.budget) {
       amount.textContent = "设置预算";
+      detail.textContent = "点击配置账期预算";
+      ringLabel.textContent = "未设";
       button.title = "点击进入预算管理";
-    } else if (metrics.remaining < 0) {
+    } else if (metrics.todayOverspent) {
       amount.textContent = "¥0.00";
-      button.title = `当前已超支 ${money(Math.abs(metrics.remaining))}`;
+      const over = Math.max(0, metrics.todaySpent - (metrics.todayAllowance || 0));
+      detail.textContent = over > 0 ? `今日已花 ${money(metrics.todaySpent)} · 超出 ${money(over)}` : `本期预算已超支 ${money(Math.abs(metrics.remaining))}`;
+      ringLabel.textContent = "超支";
+      button.title = `今日已花 ${money(metrics.todaySpent)}，日额度 ${money(metrics.todayAllowance || 0)}`;
     } else {
       amount.textContent = money(metrics.dailyAvailable || 0);
-      button.title = `剩余 ${money(metrics.remaining)} ÷ ${metrics.remainingDays} 天`;
+      detail.textContent = `日额度 ${money(metrics.todayAllowance || 0)} · 已花 ${money(metrics.todaySpent)}`;
+      ringLabel.textContent = `${Math.round(progress)}%`;
+      button.title = `今日日额度 ${money(metrics.todayAllowance || 0)} - 今日已花 ${money(metrics.todaySpent)} = ${money(metrics.dailyAvailable || 0)}`;
     }
   }
 
@@ -750,7 +783,8 @@
     const metrics = budgetMetricsForAnchor(state.selectedMonth);
     const { period, list, total, budget, remaining } = metrics;
     const availableTitle = metrics.isCurrent ? "今日可用" : metrics.isFuture ? "未来日均可用" : "账期日均预算";
-    const availableText = metrics.dailyAvailable == null ? "未设置预算" : money(metrics.dailyAvailable);
+    const futureDaily = metrics.futureDailyAvailable ?? metrics.dailyAvailable;
+    const availableText = metrics.dailyAvailable == null ? (metrics.isFuture ? "未设置预算" : "—") : money(metrics.dailyAvailable);
     const remainingDisplay = budget <= 0 ? "未设置预算" : remaining >= 0 ? money(remaining) : `超支 ${money(Math.abs(remaining))}`;
     const periodEnd = new Date(period.endExclusive.getTime() - 86400000);
     const dailyExpense = new Map();
@@ -787,9 +821,9 @@
         let title = `${month + 1}月${day}日`;
         if (inPeriod) {
           if (isFutureDate) {
-            const futureText = metrics.dailyAvailable == null ? "未设预算" : `可用 ${moneyCompact(metrics.dailyAvailable)}`;
+            const futureText = futureDaily == null ? "未设预算" : `可用 ${moneyCompact(futureDaily)}`;
             content += `<span class="calendar-future-amount">${escapeHtml(futureText)}</span>`;
-            title += metrics.dailyAvailable == null ? " · 未设置预算" : ` · 当日可用预算 ${money(metrics.dailyAvailable)}`;
+            title += futureDaily == null ? " · 未设置预算" : ` · 当日可用预算 ${money(futureDaily)}`;
             if (expense > 0) {
               content += `<span class="calendar-day-spend">已排 ${moneyCompact(expense)}</span>`;
               title += ` · 已排支出 ${money(expense)}`;
@@ -839,7 +873,7 @@
           <div><p class="eyebrow">每日预算日历</p><h2>花销与未来可用额度</h2></div>
           <div class="calendar-legend"><span><i class="actual"></i>实际花销</span><span><i class="future"></i>未来可用</span></div>
         </div>
-        <p class="calendar-formula">${metrics.dailyAvailable == null ? "设置账期预算后，未来日期会显示当日可用额度。" : metrics.isCurrent ? `未来可用 = 剩余预算 ${money(Math.max(0, remaining))} ÷ 剩余 ${metrics.remainingDays} 天（含今天）` : metrics.isFuture ? `未来可用 = 账期预算 ${money(Math.max(0, remaining))} ÷ 账期 ${metrics.totalDays} 天` : "该账期已经结束，日历显示每天的实际花销。"}</p>
+        <p class="calendar-formula">${futureDaily == null ? (metrics.isFuture ? "设置账期预算后，未来日期会显示当日可用额度。" : "该账期已经结束，日历显示每天的实际花销。") : metrics.isCurrent ? (metrics.remainingDays > 1 ? `未来可用 = 剩余预算 ${money(Math.max(0, remaining))} 扣除今日可用 ${money(metrics.dailyAvailable)} 后，再除以未来 ${metrics.remainingDays - 1} 天` : "今天已是账期最后一天，没有后续未来日期") : metrics.isFuture ? `未来可用 = 账期预算 ${money(Math.max(0, remaining))} ÷ 账期 ${metrics.totalDays} 天` : "该账期已经结束，日历显示每天的实际花销。"}</p>
         <div class="calendar-months">${calendars}</div>
       </section>`;
   }
@@ -2450,7 +2484,7 @@
   }
 
   window.Suishouzhang = Object.freeze({
-    version: "1.9.0",
+    version: "1.9.1",
     parseReceiptText
   });
 
