@@ -960,6 +960,25 @@
     return result;
   }
 
+  async function readClipboardAndParse() {
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
+        throw new Error("clipboard-unavailable");
+      }
+      const text = await navigator.clipboard.readText();
+      if (!text || !text.trim()) {
+        toast("剪贴板里没有可以识别的文字");
+        return;
+      }
+      $("#ocrText").value = text.trim();
+      handleRecognizedText(text, { source: "shortcut" });
+    } catch (error) {
+      console.warn("读取剪贴板失败", error);
+      toast("无法自动读取，请长按上方文本框手动粘贴");
+      $("#ocrText").focus();
+    }
+  }
+
   function confirmPendingOcr() {
     if (!state.pendingOcr) return;
     const result = state.pendingOcr;
@@ -1428,6 +1447,7 @@
     });
 
     $("#parseTextBtn").addEventListener("click", () => handleRecognizedText($("#ocrText").value, { source: "ocr" }));
+    $("#readClipboardBtn").addEventListener("click", readClipboardAndParse);
     $("#imageInput").addEventListener("change", (event) => recognizeImage(event.target.files?.[0]));
     $("#removeImageBtn").addEventListener("click", removeImage);
 
