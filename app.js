@@ -53,7 +53,7 @@
   const state = {
     transactions: [],
     deletions: [],
-    settings: { monthlyBudget: 0, updatedAt: EPOCH_ISO },
+    settings: { monthlyBudget: 0, cycleStartDay: 1, updatedAt: EPOCH_ISO },
     sync: { token: "", lastSyncAt: null, lastError: null, syncing: false, timer: null, account: null, invite: null },
     selectedMonth: startOfMonth(new Date()),
     currentView: "home",
@@ -62,6 +62,7 @@
     formType: "expense",
     modalFromPreview: false,
     pendingOcr: null,
+    billImport: null,
     imageObjectUrl: null,
     ocrWorker: null
   };
@@ -71,6 +72,38 @@
 
   function startOfMonth(date) {
     return new Date(date.getFullYear(), date.getMonth(), 1, 12, 0, 0, 0);
+  }
+
+  function periodStartForAnchor(anchor, startDay = state.settings.cycleStartDay) {
+    const year = anchor.getFullYear();
+    const month = anchor.getMonth();
+    const lastDay = new Date(year, month + 1, 0).getDate();
+    return new Date(year, month, Math.min(Math.max(Number(startDay) || 1, 1), lastDay), 12, 0, 0, 0);
+  }
+
+  function billingPeriod(anchor = state.selectedMonth) {
+    const start = periodStartForAnchor(anchor);
+    const nextAnchor = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 1, 12, 0, 0, 0);
+    const endExclusive = periodStartForAnchor(nextAnchor);
+    return { start, endExclusive };
+  }
+
+  function currentPeriodAnchor(date = new Date(), startDay = state.settings.cycleStartDay) {
+    const day = Math.max(1, Math.min(31, Number(startDay) || 1));
+    if (day === 1) return startOfMonth(date);
+    const currentMonthStart = periodStartForAnchor(date, day);
+    return date >= currentMonthStart
+      ? startOfMonth(date)
+      : new Date(date.getFullYear(), date.getMonth() - 1, 1, 12, 0, 0, 0);
+  }
+
+  function periodLabel(anchor = state.selectedMonth) {
+    if (Number(state.settings.cycleStartDay) === 1) {
+      return `${anchor.getFullYear()}年${anchor.getMonth() + 1}月`;
+    }
+    const { start, endExclusive } = billingPeriod(anchor);
+    const end = new Date(endExclusive.getTime() - 86400000);
+    return `${start.getMonth() + 1}月${start.getDate()}日–${end.getMonth() + 1}月${end.getDate()}日`;
   }
 
   function pad(value) {
@@ -135,6 +168,7 @@
         const settingsUpdatedAt = Number.isNaN(new Date(data.settings?.updatedAt).getTime()) ? EPOCH_ISO : new Date(data.settings.updatedAt).toISOString();
         state.settings = {
           monthlyBudget: Number(data.settings?.monthlyBudget) || 0,
+          cycleStartDay: Math.max(1, Math.min(31, Number(data.settings?.cycleStartDay) || 1)),
           updatedAt: settingsUpdatedAt
         };
       }
@@ -182,7 +216,7 @@
       account: String(tx.account || "其他"),
       occurredAt: toDate(tx.occurredAt).toISOString(),
       note: String(tx.note || "").slice(0, 200),
-      source: ["manual", "ocr", "shortcut"].includes(tx.source) ? tx.source : "manual",
+      source: ["manual", "ocr", "shortcut", "import"].includes(tx.source) ? tx.source : "manual",
       createdAt: tx.createdAt || new Date().toISOString(),
       updatedAt: tx.updatedAt || null
     };
@@ -206,11 +240,10 @@
   }
 
   function selectedTransactions() {
-    const year = state.selectedMonth.getFullYear();
-    const month = state.selectedMonth.getMonth();
+    const { start, endExclusive } = billingPeriod();
     return state.transactions.filter((tx) => {
-      const d = toDate(tx.occurredAt);
-      return d.getFullYear() === year && d.getMonth() === month;
+      const time = toDate(tx.occurredAt).getTime();
+      return time >= start.getTime() && time < endExclusive.getTime();
     });
   }
 
@@ -310,10 +343,13 @@
         .filter((tx) => !deletedIds.has(tx.id));
       const serverSettings = data.settings || {};
       const settingsUpdatedAt = Number.isNaN(new Date(serverSettings.updatedAt).getTime()) ? EPOCH_ISO : new Date(serverSettings.updatedAt).toISOString();
+      const previousCycleStart = Number(state.settings.cycleStartDay) || 1;
       state.settings = {
         monthlyBudget: Number(serverSettings.monthlyBudget) || 0,
+        cycleStartDay: Math.max(1, Math.min(31, Number(serverSettings.cycleStartDay) || 1)),
         updatedAt: settingsUpdatedAt
       };
+      if (previousCycleStart !== state.settings.cycleStartDay) state.selectedMonth = currentPeriodAnchor();
       state.sync.account = data.account && typeof data.account === "object" ? data.account : null;
       state.sync.lastSyncAt = data.syncedAt || new Date().toISOString();
       state.sync.lastError = null;
@@ -464,9 +500,7 @@
   }
 
   function renderHeader() {
-    const y = state.selectedMonth.getFullYear();
-    const m = state.selectedMonth.getMonth() + 1;
-    $("#monthLabel").textContent = `${y}年${m}月`;
+    $("#monthLabel").textContent = periodLabel();
     $("#storageHint").textContent = state.sync.token
       ? `云同步已连接 · ${state.transactions.length} 笔`
       : `只保存在这台设备 · ${state.transactions.length} 笔`;
@@ -563,7 +597,7 @@
     const category = CATEGORY_MAP[tx.category] || CATEGORY_MAP["其他"];
     const date = toDate(tx.occurredAt);
     const meta = `${tx.category} · ${tx.account} · ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    const sourceMark = tx.source === "shortcut" || tx.source === "ocr" ? " · 识别" : "";
+    const sourceMark = tx.source === "shortcut" || tx.source === "ocr" ? " · 识别" : tx.source === "import" ? " · 导入" : "";
     return `
       <button class="transaction-row" type="button" data-tx-id="${escapeHtml(tx.id)}">
         <span class="category-icon" style="background:${category.bg}">${category.icon}</span>
@@ -579,26 +613,40 @@
       : '<div class="list-empty">还没有记录。点“记一笔”或载入演示数据试试。</div>';
   }
 
-  function renderWeekChart(list) {
-    const year = state.selectedMonth.getFullYear();
-    const month = state.selectedMonth.getMonth();
-    const days = new Date(year, month + 1, 0).getDate();
-    const bins = [0, 0, 0, 0];
+  function periodWeekData(list) {
+    const { start, endExclusive } = billingPeriod();
+    const startMidnight = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    const endMidnight = new Date(endExclusive.getFullYear(), endExclusive.getMonth(), endExclusive.getDate());
+    const totalDays = Math.max(1, Math.round((endMidnight - startMidnight) / 86400000));
+    const count = Math.ceil(totalDays / 7);
+    const bins = Array(count).fill(0);
     list.filter((tx) => tx.type === "expense").forEach((tx) => {
-      const day = toDate(tx.occurredAt).getDate();
-      const index = Math.min(3, Math.floor((day - 1) / 7));
-      bins[index] += tx.amount;
+      const date = toDate(tx.occurredAt);
+      const txMidnight = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+      const dayOffset = Math.floor((txMidnight - startMidnight) / 86400000);
+      if (dayOffset >= 0 && dayOffset < totalDays) bins[Math.floor(dayOffset / 7)] += tx.amount;
     });
-    const max = Math.max(...bins, 1);
     const now = new Date();
-    const currentBin = now.getFullYear() === year && now.getMonth() === month ? Math.min(3, Math.floor((now.getDate() - 1) / 7)) : -1;
-    $("#weekChart").innerHTML = bins.map((amount, index) => {
+    let currentIndex = -1;
+    if (now >= start && now < endExclusive) {
+      const nowMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      currentIndex = Math.floor((nowMidnight - startMidnight) / 86400000 / 7);
+    }
+    return { bins, count, totalDays, currentIndex };
+  }
+
+  function renderWeekChart(list) {
+    const { bins, totalDays, currentIndex } = periodWeekData(list);
+    const max = Math.max(...bins, 1);
+    const container = $("#weekChart");
+    container.style.gridTemplateColumns = `repeat(${bins.length}, 1fr)`;
+    container.innerHTML = bins.map((amount, index) => {
       const start = index * 7 + 1;
-      const end = index === 3 ? days : Math.min(days, (index + 1) * 7);
+      const end = Math.min(totalDays, (index + 1) * 7);
       const height = amount > 0 ? Math.max(7, Math.round((amount / max) * 76)) : 4;
       return `
         <div class="week-col">
-          <div class="week-bar-wrap"><i class="week-bar ${index === currentBin ? "current" : ""}" style="height:${height}px"></i></div>
+          <div class="week-bar-wrap"><i class="week-bar ${index === currentIndex ? "current" : ""}" style="height:${height}px"></i></div>
           <strong>${amount ? moneyCompact(amount) : "—"}</strong>
           <span>${start}–${end}日</span>
         </div>`;
@@ -661,11 +709,15 @@
     expenseList.forEach((tx) => { accounts[tx.account] = (accounts[tx.account] || 0) + tx.amount; });
     const accountRows = Object.entries(accounts).sort((a, b) => b[1] - a[1]);
     const largest = expenseList.sort((a, b) => b.amount - a.amount)[0];
-    const year = state.selectedMonth.getFullYear();
-    const month = state.selectedMonth.getMonth();
     const now = new Date();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const daysToAverage = now.getFullYear() === year && now.getMonth() === month ? now.getDate() : daysInMonth;
+    const { start, endExclusive } = billingPeriod();
+    const totalPeriodDays = Math.max(1, Math.round((endExclusive - start) / 86400000));
+    let daysToAverage = totalPeriodDays;
+    if (now >= start && now < endExclusive) {
+      const startMidnight = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+      const nowMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      daysToAverage = Math.max(1, Math.floor((nowMidnight - startMidnight) / 86400000) + 1);
+    }
     const dailyAverage = total.expense / Math.max(daysToAverage, 1);
     const averageTransaction = expenseList.length ? total.expense / expenseList.length : 0;
 
@@ -736,17 +788,12 @@
   }
 
   function renderWeekChartInto(container, list) {
-    const year = state.selectedMonth.getFullYear();
-    const month = state.selectedMonth.getMonth();
-    const days = new Date(year, month + 1, 0).getDate();
-    const bins = [0, 0, 0, 0];
-    list.filter((tx) => tx.type === "expense").forEach((tx) => {
-      bins[Math.min(3, Math.floor((toDate(tx.occurredAt).getDate() - 1) / 7))] += tx.amount;
-    });
+    const { bins, totalDays } = periodWeekData(list);
     const max = Math.max(...bins, 1);
+    container.style.gridTemplateColumns = `repeat(${bins.length}, 1fr)`;
     container.innerHTML = bins.map((amount, index) => {
       const start = index * 7 + 1;
-      const end = index === 3 ? days : Math.min(days, (index + 1) * 7);
+      const end = Math.min(totalDays, (index + 1) * 7);
       return `
         <div class="week-col">
           <div class="week-bar-wrap"><i class="week-bar ${amount === max && amount > 0 ? "current" : ""}" style="height:${amount ? Math.max(7, Math.round((amount / max) * 76)) : 4}px"></i></div>
@@ -761,6 +808,19 @@
     if (document.activeElement !== input) {
       input.value = state.settings.monthlyBudget > 0 ? state.settings.monthlyBudget : "";
     }
+    const cycleSelect = $("#cycleStartInput");
+    if (cycleSelect && !cycleSelect.options.length) {
+      for (let day = 1; day <= 31; day += 1) {
+        const option = document.createElement("option");
+        option.value = String(day);
+        option.textContent = `${day} 日`;
+        cycleSelect.appendChild(option);
+      }
+    }
+    if (cycleSelect && document.activeElement !== cycleSelect) {
+      cycleSelect.value = String(state.settings.cycleStartDay || 1);
+    }
+    if ($("#cyclePreview")) $("#cyclePreview").textContent = `当前账期：${periodLabel()}`;
     renderSyncSettings();
   }
 
@@ -797,6 +857,7 @@
       state.sync.invite = null;
       $("#newAccountTokenBox").classList.add("hidden");
     }
+    if (modal.id === "billImportModal") state.billImport = null;
   }
 
   function renderCategoryPicker(type, selected) {
@@ -937,13 +998,11 @@
   }
 
   function generateSummary() {
-    const year = state.selectedMonth.getFullYear();
-    const month = state.selectedMonth.getMonth() + 1;
     const list = selectedTransactions();
     const total = totals(list);
     const categories = categoryTotals(list, "expense");
     const budget = Number(state.settings.monthlyBudget) || 0;
-    const lines = [`📒 ${year}年${month}月账本简报`, ""];
+    const lines = [`📒 ${periodLabel()}账本简报`, ""];
     lines.push(`支出：${money(total.expense)}`);
     lines.push(`收入：${money(total.income)}`);
     lines.push(`结余：${money(total.balance)}`);
@@ -1497,8 +1556,8 @@
     const year = state.selectedMonth.getFullYear();
     const month = state.selectedMonth.getMonth();
     const now = new Date();
-    const maxDay = now.getFullYear() === year && now.getMonth() === month ? Math.max(now.getDate(), 1) : new Date(year, month + 1, 0).getDate();
-    const at = (day, hour, minute) => new Date(year, month, Math.min(day, maxDay), hour, minute, 0, 0).toISOString();
+    const { start } = billingPeriod();
+    const at = (day, hour, minute) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + day - 1, hour, minute, 0, 0).toISOString();
     const base = [
       ["expense", 18, "瑞幸咖啡", "餐饮", "微信支付", at(3, 9, 12), "生椰拿铁"],
       ["expense", 6, "地铁出行", "交通", "微信支付", at(4, 8, 25), "上班通勤"],
@@ -1537,7 +1596,7 @@
     if (state.transactions.length && !window.confirm("载入演示数据会替换当前全部记录，是否继续？")) return;
     state.transactions = makeDemoData().map(normalizeTransaction);
     state.deletions = [];
-    state.settings = { monthlyBudget: 3500, updatedAt: new Date().toISOString() };
+    state.settings = { monthlyBudget: 3500, cycleStartDay: state.settings.cycleStartDay || 1, updatedAt: new Date().toISOString() };
     saveData();
     renderAll();
     showView("home");
@@ -1545,14 +1604,14 @@
   }
 
   function clearAllData() {
-    if (!state.transactions.length && !state.settings.monthlyBudget) {
+    if (!state.transactions.length && !state.settings.monthlyBudget && Number(state.settings.cycleStartDay) === 1) {
       toast("当前没有数据");
       return;
     }
     if (!window.confirm("确定清除本机全部账目和预算设置吗？此操作无法撤销，建议先备份。")) return;
     state.transactions.forEach((tx) => markDeleted(tx.id));
     state.transactions = [];
-    state.settings = { monthlyBudget: 0, updatedAt: new Date().toISOString() };
+    state.settings = { monthlyBudget: 0, cycleStartDay: 1, updatedAt: new Date().toISOString() };
     saveData();
     clearPendingPreview();
     renderAll();
@@ -1599,7 +1658,7 @@
       return;
     }
     const header = ["类型", "金额", "商户/来源", "分类", "支付账户", "日期时间", "备注", "来源"];
-    const sourceMap = { manual: "手动", ocr: "截图识别", shortcut: "快捷指令" };
+    const sourceMap = { manual: "手动", ocr: "截图识别", shortcut: "快捷指令", import: "账单导入" };
     const rows = [...state.transactions]
       .sort((a, b) => toDate(a.occurredAt) - toDate(b.occurredAt))
       .map((tx) => [
@@ -1648,6 +1707,11 @@
           state.settings.monthlyBudget = Number(payload.settings.monthlyBudget) || 0;
           state.settings.updatedAt = new Date().toISOString();
         }
+        if (Number(state.settings.cycleStartDay) === 1 && payload.settings?.cycleStartDay) {
+          state.settings.cycleStartDay = Math.max(1, Math.min(31, Number(payload.settings.cycleStartDay) || 1));
+          state.settings.updatedAt = new Date().toISOString();
+          state.selectedMonth = currentPeriodAnchor();
+        }
         saveData();
         renderAll();
         scheduleCloudSync();
@@ -1660,6 +1724,300 @@
       }
     };
     reader.readAsText(file, "utf-8");
+  }
+
+  function importCellText(value) {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) return toDatetimeLocal(value).replace("T", " ");
+    return String(value ?? "").trim();
+  }
+
+  function parseBillDateTime(dateValue, timeValue) {
+    let year;
+    let month;
+    let day;
+    let hour = 0;
+    let minute = 0;
+    let second = 0;
+    if (dateValue instanceof Date && !Number.isNaN(dateValue.getTime())) {
+      year = dateValue.getFullYear();
+      month = dateValue.getMonth() + 1;
+      day = dateValue.getDate();
+      hour = dateValue.getHours();
+      minute = dateValue.getMinutes();
+      second = dateValue.getSeconds();
+    } else if (typeof dateValue === "number" && window.XLSX?.SSF?.parse_date_code) {
+      const parsed = window.XLSX.SSF.parse_date_code(dateValue);
+      if (!parsed) return null;
+      year = parsed.y;
+      month = parsed.m;
+      day = parsed.d;
+      hour = parsed.H || 0;
+      minute = parsed.M || 0;
+      second = Math.floor(parsed.S || 0);
+    } else {
+      const text = String(dateValue ?? "").trim();
+      const match = text.match(/(\d{4})\s*[年./-]\s*(\d{1,2})\s*[月./-]\s*(\d{1,2})/);
+      if (!match) return null;
+      year = Number(match[1]);
+      month = Number(match[2]);
+      day = Number(match[3]);
+      const inlineTime = text.match(/(\d{1,2})\s*:\s*(\d{1,2})(?:\s*:\s*(\d{1,2}))?/);
+      if (inlineTime) {
+        hour = Number(inlineTime[1]);
+        minute = Number(inlineTime[2]);
+        second = Number(inlineTime[3] || 0);
+      }
+    }
+
+    if (timeValue instanceof Date && !Number.isNaN(timeValue.getTime())) {
+      hour = timeValue.getHours();
+      minute = timeValue.getMinutes();
+      second = timeValue.getSeconds();
+    } else if (typeof timeValue === "number" && timeValue >= 0 && timeValue < 1) {
+      const totalSeconds = Math.round(timeValue * 86400);
+      hour = Math.floor(totalSeconds / 3600) % 24;
+      minute = Math.floor(totalSeconds / 60) % 60;
+      second = totalSeconds % 60;
+    } else if (String(timeValue ?? "").trim()) {
+      const match = String(timeValue).trim().match(/(\d{1,2})\s*:\s*(\d{1,2})(?:\s*:\s*(\d{1,2}))?/);
+      if (match) {
+        hour = Number(match[1]);
+        minute = Number(match[2]);
+        second = Number(match[3] || 0);
+      }
+    }
+    const date = new Date(year, month - 1, day, hour, minute, second);
+    return Number.isNaN(date.getTime()) || date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day ? null : date;
+  }
+
+  function mapImportCategory(rawCategory, secondary, merchant, type) {
+    const normalized = normalizeForSearch(rawCategory);
+    const aliases = {
+      "餐饮": "餐饮", "交通": "交通", "购物": "购物", "住房": "居住", "居住": "居住",
+      "休闲娱乐": "娱乐", "娱乐": "娱乐", "医疗健康": "医疗", "医疗": "医疗",
+      "学习": "学习", "教育": "学习", "通讯": "通讯", "人情": "人情", "人情往来": "人情",
+      "工资": "工资", "薪资": "工资", "退款": "退款", "兼职": "兼职", "理财": "理财", "红包": "红包"
+    };
+    let category = aliases[rawCategory] || aliases[normalized] || classifyText(`${rawCategory} ${secondary} ${merchant}`)?.category || "其他";
+    if (!CATEGORIES[type].some((item) => item.name === category)) category = "其他";
+    return category;
+  }
+
+  function mapImportAccount(rawAccount) {
+    const value = String(rawAccount || "").trim();
+    if (!value) return "其他";
+    if (/(微信|零钱)/.test(value)) return "微信支付";
+    if (/(支付宝|余额宝|花呗)/.test(value)) return "支付宝";
+    if (/(银行|信用卡|储蓄卡|借记卡)/.test(value)) return "银行卡";
+    if (/云闪付/.test(value)) return "云闪付";
+    if (/现金/.test(value)) return "现金";
+    return value.slice(0, 30);
+  }
+
+  function billFingerprint(tx) {
+    const date = toDate(tx.occurredAt);
+    return [dateKey(date), pad(date.getHours()), pad(date.getMinutes()), tx.type, Number(tx.amount).toFixed(2), normalizeForSearch(tx.merchant)].join("|");
+  }
+
+  function findHeaderIndex(headers, aliases) {
+    return headers.findIndex((header) => aliases.includes(normalizeForSearch(header)));
+  }
+
+  function findBillSheet(workbook) {
+    const names = workbook.SheetNames;
+    const preferred = names.find((name) => /收支账单|收支明细|账单/.test(name) && !/内部|转账/.test(name));
+    const ordered = preferred ? [preferred, ...names.filter((name) => name !== preferred)] : names;
+    for (const name of ordered) {
+      const rows = window.XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, raw: true, defval: "" });
+      const headers = (rows[0] || []).map(importCellText);
+      const dateIndex = findHeaderIndex(headers, ["日期", "交易日期", "记账日期"]);
+      const typeIndex = findHeaderIndex(headers, ["类型", "收支类型"]);
+      const amountIndex = findHeaderIndex(headers, ["金额", "交易金额", "金额(元)", "金额（元）", "金额元"]);
+      if (dateIndex >= 0 && typeIndex >= 0 && amountIndex >= 0) return { name, rows, headers };
+    }
+    return null;
+  }
+
+  function parseBillWorkbook(workbook, fileName) {
+    const selected = findBillSheet(workbook);
+    if (!selected) throw new Error("没有找到包含“日期、类型、金额”的工作表");
+    const { name: sheetName, rows, headers } = selected;
+    const indexes = {
+      date: findHeaderIndex(headers, ["日期", "交易日期", "记账日期"]),
+      time: findHeaderIndex(headers, ["时间", "交易时间"]),
+      type: findHeaderIndex(headers, ["类型", "收支类型"]),
+      amount: findHeaderIndex(headers, ["金额", "交易金额", "金额(元)", "金额（元）", "金额元"]),
+      category: findHeaderIndex(headers, ["一级分类", "分类", "类别"]),
+      secondary: findHeaderIndex(headers, ["二级分类", "子分类"]),
+      tag: findHeaderIndex(headers, ["标签"]),
+      account: findHeaderIndex(headers, ["账户", "支付账户", "资金账户"]),
+      include: findHeaderIndex(headers, ["计入收支"]),
+      budget: findHeaderIndex(headers, ["计入预算"]),
+      ledger: findHeaderIndex(headers, ["所属账本", "账本"]),
+      note: findHeaderIndex(headers, ["备注", "商户", "商品说明"])
+    };
+    const cell = (row, index) => index >= 0 ? row[index] : "";
+    const existing = new Set(state.transactions.map(billFingerprint));
+    const incoming = new Set();
+    const previewRows = [];
+    let dataRows = 0;
+
+    rows.slice(1).forEach((row, rowOffset) => {
+      if (!row || !row.some((value) => importCellText(value))) return;
+      dataRows += 1;
+      const rowNumber = rowOffset + 2;
+      const typeText = normalizeForSearch(cell(row, indexes.type));
+      const amountNumber = Number(String(cell(row, indexes.amount) ?? "").replace(/[¥￥,\s]/g, ""));
+      const note = importCellText(cell(row, indexes.note));
+      const secondary = importCellText(cell(row, indexes.secondary));
+      const categoryText = importCellText(cell(row, indexes.category));
+      const includeText = normalizeForSearch(cell(row, indexes.include));
+      const basePreview = {
+        rowNumber,
+        merchant: (note || secondary || categoryText || "导入账单").slice(0, 60),
+        amount: Number.isFinite(amountNumber) ? Math.abs(amountNumber) : 0,
+        type: /收入|入账/.test(typeText) ? "income" : "expense",
+        occurredAt: null
+      };
+      const skipRow = (reason) => previewRows.push({ ...basePreview, status: "invalid", reason });
+      if (includeText === "否" || includeText === "不计入") {
+        skipRow("原账单标记为不计入收支");
+        return;
+      }
+      if (!(basePreview.amount > 0)) {
+        skipRow("金额为 0 或无效");
+        return;
+      }
+      if (!/支出|收入|入账/.test(typeText)) {
+        skipRow("无法识别收支类型");
+        return;
+      }
+      const occurred = parseBillDateTime(cell(row, indexes.date), cell(row, indexes.time));
+      if (!occurred) {
+        skipRow("日期时间格式无效");
+        return;
+      }
+      const type = /收入|入账/.test(typeText) ? "income" : "expense";
+      const merchant = basePreview.merchant;
+      const category = mapImportCategory(categoryText, secondary, merchant, type);
+      const account = mapImportAccount(cell(row, indexes.account));
+      const tag = importCellText(cell(row, indexes.tag));
+      const book = importCellText(cell(row, indexes.ledger));
+      const noteParts = ["咔皮账单导入"];
+      if (categoryText) noteParts.push(`原分类：${categoryText}${secondary && secondary !== categoryText ? ` / ${secondary}` : ""}`);
+      if (tag) noteParts.push(`标签：${tag}`);
+      if (book) noteParts.push(`账本：${book}`);
+      if (note && note !== merchant) noteParts.push(`原备注：${note}`);
+      const transaction = normalizeTransaction({
+        id: uid(),
+        type,
+        amount: Math.round(basePreview.amount * 100) / 100,
+        merchant,
+        category,
+        account,
+        occurredAt: occurred.toISOString(),
+        note: noteParts.join("；").slice(0, 200),
+        source: "import",
+        createdAt: new Date().toISOString()
+      });
+      const fingerprint = billFingerprint(transaction);
+      if (existing.has(fingerprint) || incoming.has(fingerprint)) {
+        previewRows.push({ ...basePreview, occurredAt: transaction.occurredAt, category, account, transaction, status: "duplicate", reason: "日期、时间、金额和商户与已有记录相同" });
+      } else {
+        incoming.add(fingerprint);
+        previewRows.push({ ...basePreview, occurredAt: transaction.occurredAt, category, account, transaction, status: "new", reason: "可导入" });
+      }
+    });
+
+    return {
+      fileName,
+      sheetName,
+      ignoredSheets: workbook.SheetNames.filter((name) => name !== sheetName),
+      dataRows,
+      rows: previewRows,
+      newRows: previewRows.filter((row) => row.status === "new"),
+      duplicateRows: previewRows.filter((row) => row.status === "duplicate"),
+      invalidRows: previewRows.filter((row) => row.status === "invalid")
+    };
+  }
+
+  function renderBillImportPreview() {
+    const data = state.billImport;
+    if (!data) return;
+    const skipped = data.duplicateRows.length + data.invalidRows.length;
+    const statusText = { new: "可导入", duplicate: "跳过·重复", invalid: "跳过·无效" };
+    const rowsHtml = data.rows.map((row) => {
+      const date = row.occurredAt ? toDate(row.occurredAt) : null;
+      const dateLabel = date ? `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}` : "日期无效";
+      const category = row.category || (row.status === "invalid" ? "—" : "其他");
+      return `
+        <div class="bill-preview-row ${row.status === "new" ? "" : "skipped"}">
+          <div class="bill-preview-main"><strong>${escapeHtml(row.merchant)}</strong><span>${escapeHtml(dateLabel)} · 第 ${row.rowNumber} 行</span></div>
+          <div class="bill-preview-amount ${row.type === "income" ? "income" : ""}">${row.type === "income" ? "+" : "−"}${money(row.amount)}</div>
+          <div class="bill-preview-category"><span>${escapeHtml(category)}${row.account ? ` · ${escapeHtml(row.account)}` : ""}</span><span>${escapeHtml(row.reason || "")}</span></div>
+          <span class="bill-preview-status ${row.status}">${statusText[row.status]}</span>
+        </div>`;
+    }).join("");
+
+    $("#billImportBody").innerHTML = `
+      <div class="bill-summary-grid">
+        <div class="bill-summary-stat"><span>读取数据</span><strong>${data.dataRows} 条</strong></div>
+        <div class="bill-summary-stat"><span>可导入</span><strong>${data.newRows.length} 笔</strong></div>
+        <div class="bill-summary-stat"><span>跳过</span><strong>${skipped} 条</strong></div>
+      </div>
+      <div class="bill-import-note">
+        已读取“${escapeHtml(data.sheetName)}”工作表${data.ignoredSheets.length ? `，忽略：${escapeHtml(data.ignoredSheets.join("、"))}` : ""}。重复 ${data.duplicateRows.length} 条、无效 ${data.invalidRows.length} 条；确认后只导入标记为“可导入”的记录，建议导入前先备份账本。
+      </div>
+      <div class="bill-preview-list">${rowsHtml || '<div class="list-empty">没有可预览的数据</div>'}</div>`;
+    $("#confirmBillImportBtn").textContent = `确认导入 ${data.newRows.length} 笔`;
+    $("#confirmBillImportBtn").classList.toggle("hidden", !data.newRows.length);
+    $("#cancelBillImportBtn").classList.toggle("hidden", !data.newRows.length);
+  }
+
+  async function importBillFile(file) {
+    if (!file) return;
+    if (!window.XLSX) {
+      toast("Excel 解析组件未加载，请联网后重试");
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      toast("Excel 文件不能超过 15 MB");
+      return;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = window.XLSX.read(buffer, { type: "array", cellDates: true });
+      state.billImport = parseBillWorkbook(workbook, file.name);
+      renderBillImportPreview();
+      openModal("#billImportModal");
+    } catch (error) {
+      console.warn("账单导入解析失败", error);
+      toast(error.message || "无法读取这个 Excel 文件");
+    } finally {
+      $("#billFileInput").value = "";
+    }
+  }
+
+  function confirmBillImport() {
+    const data = state.billImport;
+    if (!data || !data.newRows.length) return;
+    const existing = new Set(state.transactions.map(billFingerprint));
+    const additions = [];
+    data.newRows.forEach((row) => {
+      const tx = normalizeTransaction({ ...row.transaction, id: uid(), source: "import", createdAt: new Date().toISOString() });
+      const fingerprint = billFingerprint(tx);
+      if (existing.has(fingerprint)) return;
+      existing.add(fingerprint);
+      additions.push(tx);
+    });
+    state.transactions.push(...additions);
+    saveData();
+    closeModal($("#billImportModal"));
+    state.selectedMonth = currentPeriodAnchor();
+    renderAll();
+    scheduleCloudSync();
+    toast(`已导入 ${additions.length} 笔，跳过 ${data.duplicateRows.length + data.invalidRows.length} 条`);
+    showView("home");
   }
 
   let toastTimer = null;
@@ -1681,7 +2039,7 @@
       renderAll();
     });
     $("#monthLabel").addEventListener("click", () => {
-      state.selectedMonth = startOfMonth(new Date());
+      state.selectedMonth = currentPeriodAnchor();
       renderAll();
       toast("已回到本月");
     });
@@ -1778,6 +2136,16 @@
       scheduleCloudSync();
       toast(value > 0 ? `月预算已设为 ${money(value)}` : "已取消月预算");
     });
+    $("#saveCycleBtn").addEventListener("click", () => {
+      const cycleStartDay = Math.max(1, Math.min(31, Number($("#cycleStartInput").value) || 1));
+      state.settings.cycleStartDay = cycleStartDay;
+      state.settings.updatedAt = new Date().toISOString();
+      state.selectedMonth = currentPeriodAnchor(new Date(), cycleStartDay);
+      saveData();
+      renderAll();
+      scheduleCloudSync();
+      toast(`每月账单起始日已设为 ${cycleStartDay} 日`);
+    });
     $("#syncForm").addEventListener("submit", async (event) => {
       event.preventDefault();
       if (state.sync.syncing) return;
@@ -1862,6 +2230,10 @@
     });
     $("#exportJsonBtn").addEventListener("click", exportJson);
     $("#exportCsvBtn").addEventListener("click", exportCsv);
+    $("#importBillBtn").addEventListener("click", () => $("#billFileInput").click());
+    $("#billFileInput").addEventListener("change", (event) => importBillFile(event.target.files?.[0]));
+    $("#confirmBillImportBtn").addEventListener("click", confirmBillImport);
+    $("#cancelBillImportBtn").addEventListener("click", () => closeModal($("#billImportModal")));
     $("#importJsonBtn").addEventListener("click", () => $("#jsonInput").click());
     $("#jsonInput").addEventListener("change", (event) => restoreJsonFile(event.target.files?.[0]));
     $("#demoDataBtn").addEventListener("click", loadDemoData);
@@ -1894,6 +2266,7 @@
   function init() {
     loadData();
     loadSyncConfig();
+    state.selectedMonth = currentPeriodAnchor();
     bindEvents();
     renderAll();
     updateGuideUrl();
@@ -1911,7 +2284,7 @@
   }
 
   window.Suishouzhang = Object.freeze({
-    version: "1.5.0",
+    version: "1.6.0",
     parseReceiptText
   });
 
