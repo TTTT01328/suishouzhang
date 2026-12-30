@@ -44,7 +44,7 @@ API 源码位于 [suishouzhang-cloud-backend](../suishouzhang-cloud-backend)。�
 完整步骤见 [快捷指令配置.md](./快捷指令配置.md)。核心请求：
 
 ```http
-POST https://suishouzhang-api.pages.dev/api/ingest
+POST https://suishouzhang-api.pages.dev/api/ingest?format=text
 Content-Type: application/json
 X-Sync-Token: 你的同步密钥
 
