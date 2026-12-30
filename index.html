@@ -180,8 +180,14 @@
               <div class="progress-track"><i id="budgetProgress"></i></div>
             </div>
             <button class="today-available-card" id="todayAvailableBtn" type="button">
-              <span class="today-available-icon" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="today-available-copy"><small>今日可用</small><strong id="todayAvailableAmount">¥0.00</strong></span>
+              <span class="today-available-ring" id="todayAvailableRing" aria-hidden="true">
+                <svg viewBox="0 0 56 56">
+                  <circle class="today-ring-track" cx="28" cy="28" r="22"></circle>
+                  <circle class="today-ring-value" id="todayRingValue" cx="28" cy="28" r="22" pathLength="100"></circle>
+                </svg>
+                <b id="todayRingLabel">0%</b>
+              </span>
+              <span class="today-available-copy"><small id="todayAvailableLabel">今日可用</small><strong id="todayAvailableAmount">¥0.00</strong><em id="todayAvailableDetail"></em></span>
               <span class="today-available-link">预算管理 ›</span>
             </button>
             <div class="hero-stats">
