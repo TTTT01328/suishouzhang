@@ -252,6 +252,9 @@
     } else {
       status.textContent = "尚未连接云端";
     }
+    const saveButton = $("#saveSyncBtn");
+    saveButton.disabled = state.sync.syncing;
+    saveButton.textContent = state.sync.syncing ? "正在连接…" : connected && state.sync.lastSyncAt ? "更新并同步" : "连接并同步";
     syncNow.disabled = !connected || state.sync.syncing;
     disconnect.disabled = !connected || state.sync.syncing;
     syncNow.textContent = state.sync.syncing ? "同步中…" : "立即同步";
@@ -277,6 +280,8 @@
     state.sync.lastError = null;
     renderSyncSettings();
     try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
       const response = await fetch(`${SYNC_API_URL}/api/sync`, {
         method: "POST",
         headers: {
@@ -287,8 +292,10 @@
           transactions: state.transactions,
           deletions: state.deletions,
           settings: state.settings
-        })
+        }),
+        signal: controller.signal
       });
+      clearTimeout(timeout);
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.error || `同步失败（${response.status}）`);
       const deletions = Array.isArray(data.deletions) ? data.deletions.filter((item) => item && item.id) : [];
@@ -312,7 +319,11 @@
       return true;
     } catch (error) {
       console.warn("云同步失败", error);
-      state.sync.lastError = window.navigator.onLine === false ? "当前离线，联网后会自动重试" : "同步失败，请检查网络或同步密钥";
+      state.sync.lastError = window.navigator.onLine === false
+        ? "当前离线，联网后会自动重试"
+        : error?.name === "AbortError"
+          ? "连接超时，请检查网络后重试"
+          : "同步失败，请检查网络或同步密钥";
       renderSyncSettings();
       if (!silent) toast(state.sync.lastError);
       return false;
@@ -1658,9 +1669,11 @@
       scheduleCloudSync();
       toast(value > 0 ? `月预算已设为 ${money(value)}` : "已取消月预算");
     });
-    $("#saveSyncBtn").addEventListener("click", async () => {
+    $("#syncForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (state.sync.syncing) return;
       const token = $("#syncTokenInput").value.trim();
-      if (token.length < 20) {
+      if (!/^[A-Za-z0-9_-]{20,}$/.test(token)) {
         toast("请输入完整的同步密钥");
         return;
       }
@@ -1671,9 +1684,21 @@
       const ok = await syncWithCloud({ silent: false });
       if (ok) toast("云同步已连接，主屏幕与快捷指令将自动合并");
     });
-    $("#syncForm").addEventListener("submit", (event) => {
-      event.preventDefault();
-      $("#saveSyncBtn").click();
+    $("#pasteSyncTokenBtn").addEventListener("click", async () => {
+      try {
+        const value = (await navigator.clipboard.readText()).trim();
+        if (!/^[A-Za-z0-9_-]{20,}$/.test(value)) {
+          toast("剪贴板里不是有效的同步密钥");
+          return;
+        }
+        const input = $("#syncTokenInput");
+        input.value = value;
+        input.blur();
+        toast("同步密钥已粘贴，请点“连接并同步”");
+      } catch (error) {
+        console.warn("读取剪贴板密钥失败", error);
+        toast("无法读取剪贴板，请长按输入框手动粘贴");
+      }
     });
     $("#syncNowBtn").addEventListener("click", () => syncWithCloud({ silent: false }));
     $("#disconnectSyncBtn").addEventListener("click", () => {
