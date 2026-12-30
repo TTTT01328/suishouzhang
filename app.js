@@ -5,26 +5,27 @@
   const SYNC_STORE_KEY = "suishouzhang_sync_v1";
   const SYNC_API_URL = "https://suishouzhang-api.pages.dev";
   const EPOCH_ISO = "1970-01-01T00:00:00.000Z";
+  const categorySvg = (id) => `<svg class="cat-svg" viewBox="0 0 64 64" aria-hidden="true"><use href="#cat-${id}"></use></svg>`;
   const CATEGORIES = {
     expense: [
-      { name: "餐饮", icon: "🍜", color: "#ef9a68", bg: "#fbe9dd" },
-      { name: "交通", icon: "🚇", color: "#6da6c2", bg: "#e3f0f6" },
-      { name: "购物", icon: "🛍", color: "#9d88c3", bg: "#eee9f7" },
-      { name: "居住", icon: "🏠", color: "#d4a652", bg: "#f7edd8" },
-      { name: "娱乐", icon: "🎬", color: "#df7580", bg: "#f9e4e7" },
-      { name: "医疗", icon: "💊", color: "#5fae91", bg: "#e1f1ea" },
-      { name: "学习", icon: "📚", color: "#6980b9", bg: "#e5e9f4" },
-      { name: "通讯", icon: "📱", color: "#52a9a5", bg: "#def1ef" },
-      { name: "人情", icon: "🎁", color: "#e58496", bg: "#f9e5ea" },
-      { name: "其他", icon: "•••", color: "#96a09b", bg: "#ebeeec" }
+      { name: "餐饮", icon: categorySvg("food"), color: "#ef9a68", bg: "#fbe9dd" },
+      { name: "交通", icon: categorySvg("traffic"), color: "#6da6c2", bg: "#e3f0f6" },
+      { name: "购物", icon: categorySvg("shopping"), color: "#9d88c3", bg: "#eee9f7" },
+      { name: "居住", icon: categorySvg("home"), color: "#d4a652", bg: "#f7edd8" },
+      { name: "娱乐", icon: categorySvg("fun"), color: "#df7580", bg: "#f9e4e7" },
+      { name: "医疗", icon: categorySvg("medical"), color: "#5fae91", bg: "#e1f1ea" },
+      { name: "学习", icon: categorySvg("study"), color: "#6980b9", bg: "#e5e9f4" },
+      { name: "通讯", icon: categorySvg("phone"), color: "#52a9a5", bg: "#def1ef" },
+      { name: "人情", icon: categorySvg("gift"), color: "#e58496", bg: "#f9e5ea" },
+      { name: "其他", icon: categorySvg("other"), color: "#96a09b", bg: "#ebeeec" }
     ],
     income: [
-      { name: "工资", icon: "💼", color: "#4b9d78", bg: "#dff0e7" },
-      { name: "退款", icon: "↩", color: "#6da6c2", bg: "#e3f0f6" },
-      { name: "兼职", icon: "🧩", color: "#9d88c3", bg: "#eee9f7" },
-      { name: "理财", icon: "📈", color: "#d4a652", bg: "#f7edd8" },
-      { name: "红包", icon: "🧧", color: "#df7580", bg: "#f9e4e7" },
-      { name: "其他", icon: "＋", color: "#96a09b", bg: "#ebeeec" }
+      { name: "工资", icon: categorySvg("salary"), color: "#4b9d78", bg: "#dff0e7" },
+      { name: "退款", icon: categorySvg("refund"), color: "#6da6c2", bg: "#e3f0f6" },
+      { name: "兼职", icon: categorySvg("parttime"), color: "#9d88c3", bg: "#eee9f7" },
+      { name: "理财", icon: categorySvg("finance"), color: "#d4a652", bg: "#f7edd8" },
+      { name: "红包", icon: categorySvg("redpacket"), color: "#df7580", bg: "#f9e4e7" },
+      { name: "其他", icon: categorySvg("other"), color: "#96a09b", bg: "#ebeeec" }
     ]
   };
 
@@ -578,8 +579,8 @@
     });
     const legend = grouped.slice(0, 4).map((item) => `
       <div class="legend-row">
-        <i style="background:${item.color}"></i>
-        <span>${escapeHtml(item.name)} · ${Math.round((item.amount / total) * 100)}%</span>
+        <span class="legend-avatar" style="background:${item.bg}">${item.icon}</span>
+        <span class="legend-label">${escapeHtml(item.name)} · ${Math.round((item.amount / total) * 100)}%</span>
         <strong>${money(item.amount)}</strong>
       </div>`).join("");
 
@@ -877,7 +878,7 @@
     $("#txCategory").value = current;
     $("#categoryPicker").innerHTML = categories.map((item) => `
       <button class="category-option ${item.name === current ? "active" : ""}" type="button" data-category="${escapeHtml(item.name)}">
-        <span>${item.icon}</span>${escapeHtml(item.name)}
+        <span class="category-option-avatar">${item.icon}</span>${escapeHtml(item.name)}
       </button>`).join("");
   }
 
@@ -1245,7 +1246,7 @@
       <div class="preview-amount">${result.amount > 0 ? money(result.amount) : "未识别到金额"}</div>
       <div class="preview-rows">
         <div class="preview-row"><span>商户</span><strong>${escapeHtml(result.merchant)}</strong></div>
-        <div class="preview-row"><span>分类</span><strong>${category.icon} ${escapeHtml(result.category)}</strong></div>
+        <div class="preview-row"><span>分类</span><strong class="preview-category"><i>${category.icon}</i>${escapeHtml(result.category)}</strong></div>
         <div class="preview-row"><span>账户</span><strong>${escapeHtml(result.account)}</strong></div>
         <div class="preview-row"><span>时间</span><strong>${escapeHtml(dateLabel)}</strong></div>
       </div>
@@ -2294,7 +2295,7 @@
   }
 
   window.Suishouzhang = Object.freeze({
-    version: "1.7.1",
+    version: "1.8.0",
     parseReceiptText
   });
 
