@@ -87,6 +87,21 @@
             </section>
 
             <section class="panel">
+              <div class="panel-heading tight">
+                <div>
+                  <p class="eyebrow">账单周期</p>
+                  <h2>每月起始时间</h2>
+                </div>
+              </div>
+              <p class="muted small section-lead">例如设为 15 日，本月账期为 15 日到次月 14 日，首页、预算和分析会一起切换。</p>
+              <div class="budget-form">
+                <label class="cycle-select"><span>每月</span><select id="cycleStartInput" aria-label="每月账单起始日"></select><span>日起账</span></label>
+                <button class="primary-btn compact-btn" id="saveCycleBtn" type="button">保存周期</button>
+              </div>
+              <p class="cycle-preview" id="cyclePreview"></p>
+            </section>
+
+            <section class="panel">
               <div class="panel-heading">
                 <div>
                   <p class="eyebrow">最近记录</p>
@@ -289,6 +304,8 @@
               <div class="data-actions">
                 <button class="action-btn" id="exportJsonBtn" type="button"><span>↗</span><div><strong>备份账本</strong><small>下载完整 JSON 文件</small></div></button>
                 <button class="action-btn" id="exportCsvBtn" type="button"><span>▦</span><div><strong>导出表格</strong><small>可用 Excel / WPS 打开</small></div></button>
+                <button class="action-btn" id="importBillBtn" type="button"><span>▤</span><div><strong>导入账单</strong><small>支持咔皮记账等 Excel 工作簿，预览后合并</small></div></button>
+                <input id="billFileInput" type="file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>
                 <button class="action-btn" id="importJsonBtn" type="button"><span>↘</span><div><strong>恢复备份</strong><small>从 JSON 文件合并记录</small></div></button>
                 <input id="jsonInput" type="file" accept="application/json,.json" hidden>
               </div>
@@ -501,8 +518,29 @@
     </section>
   </div>
 
+  <div class="modal-backdrop" id="billImportModal" aria-hidden="true">
+    <section class="modal-sheet bill-import-sheet" role="dialog" aria-modal="true" aria-labelledby="billImportTitle">
+      <div class="sheet-handle"></div>
+      <div class="modal-heading">
+        <div>
+          <p class="eyebrow">Excel 账单</p>
+          <h2 id="billImportTitle">导入预览</h2>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="关闭">×</button>
+      </div>
+      <div class="bill-import-body" id="billImportBody"></div>
+      <div class="modal-actions">
+        <button class="text-danger hidden" id="cancelBillImportBtn" type="button">取消导入</button>
+        <span class="spacer"></span>
+        <button class="secondary-btn" type="button" data-close-modal>关闭</button>
+        <button class="primary-btn hidden" id="confirmBillImportBtn" type="button">确认导入</button>
+      </div>
+    </section>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <script src="./vendor/xlsx.full.min.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
