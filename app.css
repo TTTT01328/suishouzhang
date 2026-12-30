@@ -942,6 +942,33 @@ svg {
 .upload-zone strong { margin: 9px 0 2px; font-size: 13px; }
 .upload-zone small { color: var(--muted); font-size: 10px; }
 
+.clipboard-image-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 50px;
+  margin-top: 9px;
+  padding: 9px 12px;
+  border: 1px solid #d9e4d5;
+  border-radius: 15px;
+  background: #edf4e4;
+  color: var(--green);
+  text-align: left;
+}
+
+.clipboard-image-btn svg {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  color: var(--green-3);
+}
+
+.clipboard-image-btn strong,
+.clipboard-image-btn small { display: block; }
+.clipboard-image-btn strong { font-size: 12px; }
+.clipboard-image-btn small { margin-top: 2px; color: var(--muted); font-size: 9px; }
+
 .upload-icon {
   display: grid;
   place-items: center;
