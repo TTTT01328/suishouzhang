@@ -78,6 +78,20 @@ svg {
   stroke-linejoin: round;
 }
 
+.category-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.cat-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
 .hidden {
   display: none !important;
 }
@@ -644,19 +658,24 @@ svg {
 
 .legend-row {
   display: grid;
-  grid-template-columns: 9px minmax(0, 1fr) auto;
+  grid-template-columns: 29px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: 7px;
+  font-size: 11px;
 }
 
-.legend-row i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.legend-avatar {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  padding: 2px;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
 }
 
-.legend-row span {
+.legend-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -678,7 +697,7 @@ svg {
 
 .transaction-row {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr) auto;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
   align-items: center;
   gap: 11px;
   width: 100%;
@@ -693,9 +712,11 @@ svg {
 .category-icon {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 14px;
+  width: 44px;
+  height: 44px;
+  padding: 4px;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px rgba(28, 56, 46, 0.05), 0 5px 12px rgba(32, 55, 47, 0.08);
   font-size: 18px;
 }
 
@@ -1995,6 +2016,36 @@ button:disabled {
   border-color: var(--green-3);
   background: #e8f0df;
   color: var(--green);
+}
+
+.category-option-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  padding: 2px;
+  border-radius: 9px;
+  background: #f2f1e9;
+}
+
+.category-option.active .category-option-avatar { background: #fff; }
+
+.preview-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.preview-category i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  padding: 2px;
+  border-radius: 10px;
+  background: #eaf2df;
 }
 
 .modal-actions {
