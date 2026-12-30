@@ -179,6 +179,11 @@
               </div>
               <div class="progress-track"><i id="budgetProgress"></i></div>
             </div>
+            <button class="today-available-card" id="todayAvailableBtn" type="button">
+              <span class="today-available-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="today-available-copy"><small>今日可用</small><strong id="todayAvailableAmount">¥0.00</strong></span>
+              <span class="today-available-link">预算管理 ›</span>
+            </button>
             <div class="hero-stats">
               <div><span>本期收入</span><strong id="monthIncome">¥0.00</strong></div>
               <div><span>结余</span><strong id="monthBalance">¥0.00</strong></div>
@@ -207,6 +212,17 @@
           </div>
           <div class="ledger-groups home-detail-list" id="homeDetailsList"></div>
         </section>
+      </section>
+
+      <section class="view" id="view-budget" data-view="budget">
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">预算管理</p>
+            <h1>本月预算与日历</h1>
+          </div>
+          <button class="secondary-btn compact-btn" id="budgetBackBtn" type="button">返回首页</button>
+        </div>
+        <div class="budget-management" id="budgetManagement"></div>
       </section>
 
       <section class="view" id="view-ledger" data-view="ledger">
