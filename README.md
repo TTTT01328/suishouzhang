@@ -8,7 +8,7 @@
 
 ## 当前功能
 
-- 快捷指令截屏 → 苹果系统 OCR → 直接写入云数据库；快捷指令不打开网页。
+- 快捷指令截屏 → 直接把图片上传到工具云端识别 → 写入云数据库；快捷指令不打开网页，也不需要本地 OCR 步骤。
 - 主屏幕 App 与 Safari 输入同一个同步密钥后，自动合并快捷指令、手动和截图识别记录。
 - 手动新增、编辑、删除支出和收入，包含商户、分类、支付账户、日期时间与备注。
 - 上传支付截图，在浏览器内运行 Tesseract 中文 OCR。
@@ -44,14 +44,14 @@ API 源码位于 [suishouzhang-cloud-backend](../suishouzhang-cloud-backend)。�
 完整步骤见 [快捷指令配置.md](./快捷指令配置.md)。核心请求：
 
 ```http
-POST https://suishouzhang-api.pages.dev/api/ingest?format=text
-Content-Type: application/json
+POST https://suishouzhang-api.pages.dev/api/ingest-image?format=text
+Content-Type: image/png
 X-Sync-Token: 你的同步密钥
 
-{"text":"从图像中提取出的账单文字"}
+<PNG 支付截图二进制>
 ```
 
-服务端会解析金额、商户、分类、账户和时间，自动去重并写入 D1。快捷指令可以绑定背面轻点、操作按钮或锁屏入口。iOS 仍不允许监听其他 App 的支付结果，因此付款成功后要手动触发一次快捷指令；截图、OCR、分类和入账随后自动完成。
+服务端使用 Cloudflare Workers AI 中文视觉模型识别截图，再解析金额、商户、分类、账户和时间，自动去重并写入 D1。快捷指令可以绑定背面轻点、操作按钮或锁屏入口。iOS 仍不允许监听其他 App 的支付结果，因此付款成功后要手动触发一次快捷指令；截图、图片上传、识别、分类和入账随后自动完成。
 
 ## 本地预览
 
@@ -65,7 +65,7 @@ python -m http.server 8765
 
 - 未配置同步密钥时，账目只保存在当前浏览器本地。
 - 配置云同步后，交易字段会发送到 `suishouzhang-api.pages.dev` 并保存在 Cloudflare D1。
-- 自动快捷指令使用苹果系统 OCR，只上传识别出的文字，不上传原始支付截图。
+- 自动快捷指令会上传原始支付截图到 Cloudflare Workers AI 进行识别；截图不写入 D1 账本，只保存提取出的交易字段。
 - 网页内手动上传截图时，图片在浏览器内用 Tesseract 识别；首次需从 fastly.jsdelivr.net 加载约 24 MB 组件与中文语言包。
 - 请妥善保管同步密钥。任何获得密钥的人都可以读取或修改该云账本。
 
