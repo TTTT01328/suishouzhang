@@ -2,6 +2,9 @@
   "use strict";
 
   const STORE_KEY = "suishouzhang_v1";
+  const SYNC_STORE_KEY = "suishouzhang_sync_v1";
+  const SYNC_API_URL = "https://suishouzhang-api.pages.dev";
+  const EPOCH_ISO = "1970-01-01T00:00:00.000Z";
   const CATEGORIES = {
     expense: [
       { name: "餐饮", icon: "🍜", color: "#ef9a68", bg: "#fbe9dd" },
@@ -49,7 +52,9 @@
 
   const state = {
     transactions: [],
-    settings: { monthlyBudget: 0 },
+    deletions: [],
+    settings: { monthlyBudget: 0, updatedAt: EPOCH_ISO },
+    sync: { token: "", lastSyncAt: null, lastError: null, syncing: false, timer: null },
     selectedMonth: startOfMonth(new Date()),
     currentView: "home",
     ledgerFilter: "all",
@@ -126,13 +131,39 @@
         state.transactions = data;
       } else {
         state.transactions = Array.isArray(data.transactions) ? data.transactions : [];
-        state.settings = { monthlyBudget: Number(data.settings?.monthlyBudget) || 0 };
+        state.deletions = Array.isArray(data.deletions) ? data.deletions.filter((item) => item && item.id) : [];
+        const settingsUpdatedAt = Number.isNaN(new Date(data.settings?.updatedAt).getTime()) ? EPOCH_ISO : new Date(data.settings.updatedAt).toISOString();
+        state.settings = {
+          monthlyBudget: Number(data.settings?.monthlyBudget) || 0,
+          updatedAt: settingsUpdatedAt
+        };
       }
       state.transactions = state.transactions
         .filter((tx) => tx && Number(tx.amount) > 0 && tx.merchant)
         .map(normalizeTransaction);
     } catch (error) {
       console.warn("读取账本失败", error);
+    }
+  }
+
+  function loadSyncConfig() {
+    try {
+      const data = JSON.parse(localStorage.getItem(SYNC_STORE_KEY) || "{}");
+      state.sync.token = typeof data.token === "string" ? data.token : "";
+      state.sync.lastSyncAt = data.lastSyncAt || null;
+    } catch (error) {
+      console.warn("读取同步配置失败", error);
+    }
+  }
+
+  function saveSyncConfig() {
+    try {
+      localStorage.setItem(SYNC_STORE_KEY, JSON.stringify({
+        token: state.sync.token,
+        lastSyncAt: state.sync.lastSyncAt
+      }));
+    } catch (error) {
+      console.warn("保存同步配置失败", error);
     }
   }
 
@@ -158,9 +189,10 @@
   function saveData() {
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
-        version: 1,
+        version: 2,
         updatedAt: new Date().toISOString(),
         transactions: state.transactions,
+        deletions: state.deletions,
         settings: state.settings
       }));
       return true;
@@ -194,6 +226,109 @@
     };
   }
 
+  function renderSyncSettings() {
+    const input = $("#syncTokenInput");
+    const badge = $("#syncStatusBadge");
+    const status = $("#syncStatusText");
+    const syncNow = $("#syncNowBtn");
+    const disconnect = $("#disconnectSyncBtn");
+    if (!input || !badge || !status) return;
+    if (document.activeElement !== input) input.value = state.sync.token;
+    const connected = Boolean(state.sync.token);
+    badge.className = "sync-status";
+    if (state.sync.syncing) {
+      badge.classList.add("syncing");
+      status.textContent = "正在与云端同步…";
+    } else if (state.sync.lastError) {
+      badge.classList.add("error");
+      status.textContent = state.sync.lastError;
+    } else if (connected && state.sync.lastSyncAt) {
+      badge.classList.add("connected");
+      const date = toDate(state.sync.lastSyncAt);
+      status.textContent = `已同步 · ${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    } else if (connected) {
+      badge.classList.add("connected");
+      status.textContent = "已连接，等待首次同步";
+    } else {
+      status.textContent = "尚未连接云端";
+    }
+    syncNow.disabled = !connected || state.sync.syncing;
+    disconnect.disabled = !connected || state.sync.syncing;
+    syncNow.textContent = state.sync.syncing ? "同步中…" : "立即同步";
+  }
+
+  function scheduleCloudSync(delay = 550) {
+    if (!state.sync.token) return;
+    if (state.sync.timer) clearTimeout(state.sync.timer);
+    state.sync.timer = setTimeout(() => {
+      state.sync.timer = null;
+      syncWithCloud({ silent: true });
+    }, delay);
+  }
+
+  async function syncWithCloud(options = {}) {
+    const silent = options.silent !== false;
+    if (!state.sync.token) {
+      if (!silent) toast("请先输入并保存同步密钥");
+      return false;
+    }
+    if (state.sync.syncing) return false;
+    state.sync.syncing = true;
+    state.sync.lastError = null;
+    renderSyncSettings();
+    try {
+      const response = await fetch(`${SYNC_API_URL}/api/sync`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Sync-Token": state.sync.token
+        },
+        body: JSON.stringify({
+          transactions: state.transactions,
+          deletions: state.deletions,
+          settings: state.settings
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || `同步失败（${response.status}）`);
+      const deletions = Array.isArray(data.deletions) ? data.deletions.filter((item) => item && item.id) : [];
+      const deletedIds = new Set(deletions.map((item) => item.id));
+      state.deletions = deletions;
+      state.transactions = (Array.isArray(data.transactions) ? data.transactions : [])
+        .map(normalizeTransaction)
+        .filter((tx) => !deletedIds.has(tx.id));
+      const serverSettings = data.settings || {};
+      const settingsUpdatedAt = Number.isNaN(new Date(serverSettings.updatedAt).getTime()) ? EPOCH_ISO : new Date(serverSettings.updatedAt).toISOString();
+      state.settings = {
+        monthlyBudget: Number(serverSettings.monthlyBudget) || 0,
+        updatedAt: settingsUpdatedAt
+      };
+      state.sync.lastSyncAt = data.syncedAt || new Date().toISOString();
+      state.sync.lastError = null;
+      saveSyncConfig();
+      saveData();
+      renderAll();
+      if (!silent) toast(`云同步完成 · ${state.transactions.length} 笔`);
+      return true;
+    } catch (error) {
+      console.warn("云同步失败", error);
+      state.sync.lastError = window.navigator.onLine === false ? "当前离线，联网后会自动重试" : "同步失败，请检查网络或同步密钥";
+      renderSyncSettings();
+      if (!silent) toast(state.sync.lastError);
+      return false;
+    } finally {
+      state.sync.syncing = false;
+      renderSyncSettings();
+    }
+  }
+
+  function markDeleted(id) {
+    const deletedAt = new Date().toISOString();
+    const index = state.deletions.findIndex((item) => item.id === id);
+    if (index >= 0) state.deletions.splice(index, 1, { id, deletedAt });
+    else state.deletions.push({ id, deletedAt });
+  }
+
   function categoryTotals(list, type = "expense") {
     const totalsMap = {};
     list.filter((tx) => tx.type === type).forEach((tx) => {
@@ -216,7 +351,9 @@
     const y = state.selectedMonth.getFullYear();
     const m = state.selectedMonth.getMonth() + 1;
     $("#monthLabel").textContent = `${y}年${m}月`;
-    $("#storageHint").textContent = `只保存在这台设备 · ${state.transactions.length} 笔`;
+    $("#storageHint").textContent = state.sync.token
+      ? `云同步已连接 · ${state.transactions.length} 笔`
+      : `只保存在这台设备 · ${state.transactions.length} 笔`;
   }
 
   function renderHome() {
@@ -508,6 +645,7 @@
     if (document.activeElement !== input) {
       input.value = state.settings.monthlyBudget > 0 ? state.settings.monthlyBudget : "";
     }
+    renderSyncSettings();
   }
 
   function showView(view, updateHash = true) {
@@ -614,6 +752,7 @@
     }
     if (!saveData()) return false;
     renderAll();
+    scheduleCloudSync();
     return tx;
   }
 
@@ -668,10 +807,12 @@
     const tx = state.transactions.find((item) => item.id === id);
     if (!tx) return;
     if (!window.confirm(`确定删除“${tx.merchant}”这笔记录吗？`)) return;
+    markDeleted(id);
     state.transactions = state.transactions.filter((item) => item.id !== id);
     saveData();
     closeModal($("#transactionModal"));
     renderAll();
+    scheduleCloudSync();
     toast("记录已删除");
   }
 
@@ -895,16 +1036,9 @@
     };
   }
 
-  function currentShortcutUrlExample() {
-    if (/^https?:/.test(location.protocol)) {
-      return `${location.origin}${location.pathname}?text=`;
-    }
-    return "https://你的域名/?text=";
-  }
-
   function updateGuideUrl() {
-    const example = $("#shortcutUrlExample");
-    if (example) example.textContent = currentShortcutUrlExample();
+    const endpoint = $("#shortcutApiUrl");
+    if (endpoint) endpoint.textContent = `${SYNC_API_URL}/api/ingest`;
   }
 
   function showPreview(result) {
@@ -1276,9 +1410,14 @@
   }
 
   function loadDemoData() {
+    if (state.sync.token) {
+      toast("云同步已连接，为避免演示记录进入账本，暂不载入示例");
+      return;
+    }
     if (state.transactions.length && !window.confirm("载入演示数据会替换当前全部记录，是否继续？")) return;
     state.transactions = makeDemoData().map(normalizeTransaction);
-    state.settings.monthlyBudget = 3500;
+    state.deletions = [];
+    state.settings = { monthlyBudget: 3500, updatedAt: new Date().toISOString() };
     saveData();
     renderAll();
     showView("home");
@@ -1291,11 +1430,13 @@
       return;
     }
     if (!window.confirm("确定清除本机全部账目和预算设置吗？此操作无法撤销，建议先备份。")) return;
+    state.transactions.forEach((tx) => markDeleted(tx.id));
     state.transactions = [];
-    state.settings = { monthlyBudget: 0 };
+    state.settings = { monthlyBudget: 0, updatedAt: new Date().toISOString() };
     saveData();
     clearPendingPreview();
     renderAll();
+    scheduleCloudSync();
     toast("本机数据已清除");
   }
 
@@ -1318,10 +1459,11 @@
   function exportJson() {
     const payload = {
       app: "随手账",
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       settings: state.settings,
-      transactions: state.transactions
+      transactions: state.transactions,
+      deletions: state.deletions
     };
     downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }), `随手账-备份-${backupDate()}.json`);
     toast("备份文件已生成");
@@ -1373,11 +1515,22 @@
           existingIds.add(tx.id);
           added += 1;
         });
+        if (Array.isArray(payload.deletions)) {
+          const deleted = new Set(state.deletions.map((item) => item.id));
+          payload.deletions.forEach((item) => {
+            if (item?.id && !deleted.has(item.id)) {
+              state.deletions.push({ id: item.id, deletedAt: item.deletedAt || new Date().toISOString() });
+              deleted.add(item.id);
+            }
+          });
+        }
         if (!state.settings.monthlyBudget && payload.settings?.monthlyBudget) {
           state.settings.monthlyBudget = Number(payload.settings.monthlyBudget) || 0;
+          state.settings.updatedAt = new Date().toISOString();
         }
         saveData();
         renderAll();
+        scheduleCloudSync();
         toast(`已合并恢复 ${added} 笔记录`);
       } catch (error) {
         console.warn(error);
@@ -1499,9 +1652,39 @@
         return;
       }
       state.settings.monthlyBudget = Math.round(value * 100) / 100;
+      state.settings.updatedAt = new Date().toISOString();
       saveData();
       renderAll();
+      scheduleCloudSync();
       toast(value > 0 ? `月预算已设为 ${money(value)}` : "已取消月预算");
+    });
+    $("#saveSyncBtn").addEventListener("click", async () => {
+      const token = $("#syncTokenInput").value.trim();
+      if (token.length < 20) {
+        toast("请输入完整的同步密钥");
+        return;
+      }
+      state.sync.token = token;
+      state.sync.lastError = null;
+      saveSyncConfig();
+      renderAll();
+      const ok = await syncWithCloud({ silent: false });
+      if (ok) toast("云同步已连接，主屏幕与快捷指令将自动合并");
+    });
+    $("#syncForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+      $("#saveSyncBtn").click();
+    });
+    $("#syncNowBtn").addEventListener("click", () => syncWithCloud({ silent: false }));
+    $("#disconnectSyncBtn").addEventListener("click", () => {
+      if (!state.sync.token) return;
+      if (!window.confirm("断开后这台设备不再自动同步，云端账本不会被删除。确定断开吗？")) return;
+      state.sync.token = "";
+      state.sync.lastSyncAt = null;
+      state.sync.lastError = null;
+      saveSyncConfig();
+      renderAll();
+      toast("本设备已断开云同步");
     });
     $("#exportJsonBtn").addEventListener("click", exportJson);
     $("#exportCsvBtn").addEventListener("click", exportCsv);
@@ -1517,6 +1700,12 @@
       const hash = location.hash.slice(1);
       showView(hash || "home", false);
     });
+    window.addEventListener("online", () => scheduleCloudSync(100));
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible" || !state.sync.token) return;
+      const last = state.sync.lastSyncAt ? new Date(state.sync.lastSyncAt).getTime() : 0;
+      if (Date.now() - last > 15000) syncWithCloud({ silent: true });
+    });
   }
 
   async function registerServiceWorker() {
@@ -1530,6 +1719,7 @@
 
   function init() {
     loadData();
+    loadSyncConfig();
     bindEvents();
     renderAll();
     updateGuideUrl();
@@ -1537,6 +1727,7 @@
     showView(initialHash || "home", false);
     processShortcutUrl();
     registerServiceWorker();
+    if (state.sync.token) setTimeout(() => syncWithCloud({ silent: true }), 250);
 
     if (navigator.storage && navigator.storage.persisted) {
       navigator.storage.persisted().then((persisted) => {
@@ -1546,7 +1737,7 @@
   }
 
   window.Suishouzhang = Object.freeze({
-    version: "1.0.0",
+    version: "1.2.0",
     parseReceiptText
   });
 
