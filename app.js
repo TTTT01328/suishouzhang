@@ -107,6 +107,39 @@
     return `${start.getMonth() + 1}月${start.getDate()}日–${end.getMonth() + 1}月${end.getDate()}日`;
   }
 
+  function transactionsForPeriod(anchor = state.selectedMonth) {
+    const { start, endExclusive } = billingPeriod(anchor);
+    return state.transactions.filter((tx) => {
+      const time = toDate(tx.occurredAt).getTime();
+      return time >= start.getTime() && time < endExclusive.getTime();
+    });
+  }
+
+  function budgetMetricsForAnchor(anchor = state.selectedMonth, now = new Date()) {
+    const period = billingPeriod(anchor);
+    const list = transactionsForPeriod(anchor);
+    const total = totals(list);
+    const budget = Number(state.settings.monthlyBudget) || 0;
+    const remaining = Math.round((budget - total.expense) * 100) / 100;
+    const startMidnight = new Date(period.start.getFullYear(), period.start.getMonth(), period.start.getDate());
+    const endMidnight = new Date(period.endExclusive.getFullYear(), period.endExclusive.getMonth(), period.endExclusive.getDate());
+    const nowMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const totalDays = Math.max(1, Math.round((endMidnight - startMidnight) / 86400000));
+    const isCurrent = nowMidnight >= startMidnight && nowMidnight < endMidnight;
+    const isFuture = nowMidnight < startMidnight;
+    const remainingDays = isCurrent ? Math.max(1, Math.floor((endMidnight - nowMidnight) / 86400000)) : isFuture ? totalDays : 0;
+    let dailyAvailable = null;
+    if (budget > 0 && (isCurrent || isFuture)) {
+      dailyAvailable = Math.max(0, remaining) / Math.max(1, remainingDays);
+    }
+    return {
+      period, list, total, budget, remaining, remainingDays, totalDays, isCurrent, isFuture,
+      spentPercent: budget > 0 ? Math.round((total.expense / budget) * 100) : 0,
+      remainingPercent: budget > 0 ? Math.max(0, Math.min(100, Math.round((remaining / budget) * 100))) : 0,
+      dailyAvailable
+    };
+  }
+
   function pad(value) {
     return String(value).padStart(2, "0");
   }
@@ -241,11 +274,7 @@
   }
 
   function selectedTransactions() {
-    const { start, endExclusive } = billingPeriod();
-    return state.transactions.filter((tx) => {
-      const time = toDate(tx.occurredAt).getTime();
-      return time >= start.getTime() && time < endExclusive.getTime();
-    });
+    return transactionsForPeriod(state.selectedMonth);
   }
 
   function totals(list) {
@@ -495,6 +524,7 @@
   function renderAll() {
     renderHeader();
     renderHome();
+    renderBudgetManagement();
     renderLedger();
     renderStats();
     renderSettings();
@@ -531,8 +561,27 @@
       $("#budgetProgress").classList.remove("over");
     }
 
+    renderTodayAvailable();
     renderCategoryOverview(list);
     renderHomeDetails(list);
+  }
+
+  function renderTodayAvailable() {
+    const metrics = budgetMetricsForAnchor(currentPeriodAnchor());
+    const button = $("#todayAvailableBtn");
+    const amount = $("#todayAvailableAmount");
+    if (!button || !amount) return;
+    button.classList.toggle("overspent", metrics.budget > 0 && metrics.remaining < 0);
+    if (!metrics.budget) {
+      amount.textContent = "设置预算";
+      button.title = "点击进入预算管理";
+    } else if (metrics.remaining < 0) {
+      amount.textContent = "¥0.00";
+      button.title = `当前已超支 ${money(Math.abs(metrics.remaining))}`;
+    } else {
+      amount.textContent = money(metrics.dailyAvailable || 0);
+      button.title = `剩余 ${money(metrics.remaining)} ÷ ${metrics.remainingDays} 天`;
+    }
   }
 
   function renderInsight(list, total) {
@@ -695,6 +744,106 @@
     $("#homeDetailsList").innerHTML = transactionGroupsHtml(sorted);
   }
 
+  function renderBudgetManagement() {
+    const container = $("#budgetManagement");
+    if (!container) return;
+    const metrics = budgetMetricsForAnchor(state.selectedMonth);
+    const { period, list, total, budget, remaining } = metrics;
+    const availableTitle = metrics.isCurrent ? "今日可用" : metrics.isFuture ? "未来日均可用" : "账期日均预算";
+    const availableText = metrics.dailyAvailable == null ? "未设置预算" : money(metrics.dailyAvailable);
+    const remainingDisplay = budget <= 0 ? "未设置预算" : remaining >= 0 ? money(remaining) : `超支 ${money(Math.abs(remaining))}`;
+    const periodEnd = new Date(period.endExclusive.getTime() - 86400000);
+    const dailyExpense = new Map();
+    list.filter((tx) => tx.type === "expense").forEach((tx) => {
+      const key = dateKey(tx.occurredAt);
+      dailyExpense.set(key, (dailyExpense.get(key) || 0) + tx.amount);
+    });
+
+    const startMidnight = new Date(period.start.getFullYear(), period.start.getMonth(), period.start.getDate());
+    const endMidnight = new Date(period.endExclusive.getFullYear(), period.endExclusive.getMonth(), period.endExclusive.getDate());
+    const today = new Date();
+    const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const todayKey = dateKey(todayMidnight);
+    const monthKeys = [];
+    for (let cursor = new Date(startMidnight); cursor < endMidnight; cursor.setDate(cursor.getDate() + 1)) {
+      const key = `${cursor.getFullYear()}-${cursor.getMonth()}`;
+      if (!monthKeys.includes(key)) monthKeys.push(key);
+    }
+    const weekdayHeader = ["一", "二", "三", "四", "五", "六", "日"].map((day) => `<span>${day}</span>`).join("");
+    const calendars = monthKeys.map((monthKey) => {
+      const [year, month] = monthKey.split("-").map(Number);
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const leading = (new Date(year, month, 1).getDay() + 6) % 7;
+      const blanks = Array.from({ length: leading }, () => '<div class="calendar-day outside"></div>').join("");
+      let cells = "";
+      for (let day = 1; day <= daysInMonth; day += 1) {
+        const date = new Date(year, month, day);
+        const inPeriod = date >= startMidnight && date < endMidnight;
+        const key = dateKey(date);
+        const expense = Math.round((dailyExpense.get(key) || 0) * 100) / 100;
+        const isToday = key === todayKey;
+        const isFutureDate = date > todayMidnight;
+        let content = "";
+        let title = `${month + 1}月${day}日`;
+        if (inPeriod) {
+          if (isFutureDate) {
+            const futureText = metrics.dailyAvailable == null ? "未设预算" : `可用 ${moneyCompact(metrics.dailyAvailable)}`;
+            content += `<span class="calendar-future-amount">${escapeHtml(futureText)}</span>`;
+            title += metrics.dailyAvailable == null ? " · 未设置预算" : ` · 当日可用预算 ${money(metrics.dailyAvailable)}`;
+            if (expense > 0) {
+              content += `<span class="calendar-day-spend">已排 ${moneyCompact(expense)}</span>`;
+              title += ` · 已排支出 ${money(expense)}`;
+            }
+          } else {
+            content += `<span class="calendar-day-spend">${moneyCompact(expense)}</span>`;
+            title += ` · 实际支出 ${money(expense)}`;
+          }
+        }
+        const classes = ["calendar-day", inPeriod ? "in-period" : "outside", isToday ? "today" : "", inPeriod && isFutureDate ? "future" : ""].filter(Boolean).join(" ");
+        cells += `
+          <div class="${classes}" title="${escapeHtml(title)}">
+            <span class="calendar-date">${day}${isToday && inPeriod ? "<i>今</i>" : ""}</span>
+            ${content}
+          </div>`;
+      }
+      return `
+        <section class="calendar-month">
+          <div class="calendar-month-title"><strong>${year}年${month + 1}月</strong><span>${periodLabel()}</span></div>
+          <div class="calendar-weekdays">${weekdayHeader}</div>
+          <div class="calendar-grid">${blanks}${cells}</div>
+        </section>`;
+    }).join("");
+
+    const daysLabel = metrics.isCurrent ? `${metrics.remainingDays} 天` : `${metrics.totalDays} 天`;
+    container.innerHTML = `
+      <section class="budget-hero-card">
+        <div class="budget-hero-top">
+          <div>
+            <p class="eyebrow light">${escapeHtml(periodLabel())} · 预算剩余</p>
+            <div class="budget-remaining-amount">${escapeHtml(remainingDisplay)}</div>
+            <p class="budget-period-range">${period.start.getMonth() + 1}月${period.start.getDate()}日 — ${periodEnd.getMonth() + 1}月${periodEnd.getDate()}日</p>
+          </div>
+          <div class="budget-available-badge"><small>${escapeHtml(availableTitle)}</small><strong>${escapeHtml(availableText)}</strong></div>
+        </div>
+        <div class="budget-remaining-track"><i style="width:${metrics.remainingPercent}%"></i></div>
+        <div class="budget-remaining-copy"><span>预算剩余 ${metrics.remainingPercent}%</span><span>已用 ${metrics.spentPercent}%</span></div>
+        <div class="budget-summary-grid">
+          <div><span>账期预算</span><strong>${money(budget)}</strong></div>
+          <div><span>已支出</span><strong>${money(total.expense)}</strong></div>
+          <div><span>剩余</span><strong>${budget > 0 ? money(Math.max(0, remaining)) : "—"}</strong></div>
+          <div><span>${metrics.isCurrent ? "剩余天数" : "账期天数"}</span><strong>${daysLabel}</strong></div>
+        </div>
+      </section>
+      <section class="panel budget-calendar-panel">
+        <div class="panel-heading calendar-panel-heading">
+          <div><p class="eyebrow">每日预算日历</p><h2>花销与未来可用额度</h2></div>
+          <div class="calendar-legend"><span><i class="actual"></i>实际花销</span><span><i class="future"></i>未来可用</span></div>
+        </div>
+        <p class="calendar-formula">${metrics.dailyAvailable == null ? "设置账期预算后，未来日期会显示当日可用额度。" : metrics.isCurrent ? `未来可用 = 剩余预算 ${money(Math.max(0, remaining))} ÷ 剩余 ${metrics.remainingDays} 天（含今天）` : metrics.isFuture ? `未来可用 = 账期预算 ${money(Math.max(0, remaining))} ÷ 账期 ${metrics.totalDays} 天` : "该账期已经结束，日历显示每天的实际花销。"}</p>
+        <div class="calendar-months">${calendars}</div>
+      </section>`;
+  }
+
   function renderLedger() {
     const list = getLedgerTransactions();
     const total = totals(list);
@@ -837,7 +986,7 @@
   }
 
   function showView(view, updateHash = true) {
-    const allowed = ["home", "ledger", "import", "stats", "settings"];
+    const allowed = ["home", "budget", "ledger", "import", "stats", "settings"];
     const target = allowed.includes(view) ? view : "home";
     state.currentView = target;
     $$(".view").forEach((el) => el.classList.toggle("active", el.dataset.view === target));
@@ -1545,7 +1694,7 @@
     }
 
     if (handled) {
-      const cleanHash = ["import", "home", "ledger", "stats"].includes(location.hash.slice(1)) ? location.hash : "#import";
+      const cleanHash = ["import", "home", "budget", "ledger", "stats"].includes(location.hash.slice(1)) ? location.hash : "#import";
       history.replaceState(null, "", `${location.pathname}${cleanHash}`);
     }
   }
@@ -2113,6 +2262,12 @@
       if (target.classList.contains("modal-backdrop")) closeModal(target);
     });
 
+    $("#todayAvailableBtn").addEventListener("click", () => {
+      state.selectedMonth = currentPeriodAnchor();
+      renderAll();
+      showView("budget");
+    });
+    $("#budgetBackBtn").addEventListener("click", () => showView("home"));
     $("#navAdd").addEventListener("click", () => openTransactionModal());
     $("#summaryBtn").addEventListener("click", showSummary);
     $("#statsSummaryBtn").addEventListener("click", showSummary);
@@ -2295,7 +2450,7 @@
   }
 
   window.Suishouzhang = Object.freeze({
-    version: "1.8.1",
+    version: "1.9.0",
     parseReceiptText
   });
 
