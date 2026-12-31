@@ -64,6 +64,8 @@
     modalFromPreview: false,
     pendingOcr: null,
     billImport: null,
+    swipeGesture: null,
+    suppressClickUntil: 0,
     imageObjectUrl: null,
     ocrWorker: null
   };
@@ -531,6 +533,103 @@
     }
   }
 
+  const USD_TO_CNY_APPROX = 7.2;
+
+  function formatUsd(value) {
+    const number = Number(value) || 0;
+    if (number === 0) return "$0.0000";
+    if (Math.abs(number) < 0.01) return `$${number.toFixed(6)}`;
+    return `$${number.toFixed(4)}`;
+  }
+
+  function formatApproxCny(usd) {
+    const cny = (Number(usd) || 0) * USD_TO_CNY_APPROX;
+    if (cny === 0) return "¥0.0000";
+    if (cny < 0.01) return `¥${cny.toFixed(4)}`;
+    return `¥${cny.toFixed(2)}`;
+  }
+
+  function renderUsageDashboard(usage, accounts) {
+    const accountNames = new Map((accounts || []).map((account) => [account.id, account.name]));
+    const cloudflare = usage.cloudflare;
+    const cf = cloudflare.currentQuotaWindow;
+    const deepseek = usage.deepseek.today;
+    const deepseekMonth = usage.deepseek.month;
+    const trackedNeurons = Number(cf.neurons) || 0;
+    const trackedRemaining = cloudflare.quotaBlocked ? 0 : Math.max(0, 10000 - trackedNeurons);
+    const trackedPercent = cloudflare.quotaBlocked ? 100 : Math.min(100, trackedNeurons / 10000 * 100);
+    const billableNeurons = Math.max(0, trackedNeurons - 10000);
+    const cfOverageCost = billableNeurons / 1000 * 0.011;
+    const recent = usage.recent || [];
+    const banner = cloudflare.quotaBlocked
+      ? `<div class="usage-banner blocked"><i></i><span>Cloudflare Workers AI 今日额度已耗尽，识图请求会直接切换到 DeepSeek，直到 ${new Date(cloudflare.quotaUntil).toLocaleString("zh-CN")}。</span></div>`
+      : `<div class="usage-banner"><i></i><span>当前优先使用 Cloudflare Workers AI；额度耗尽后会自动切换到 DeepSeek。</span></div>`;
+    const eventsHtml = recent.length ? recent.map((event) => {
+      const accountName = accountNames.get(event.accountId) || "已删除账号/系统";
+      const providerName = event.provider === "cloudflare" ? "Cloudflare Workers AI" : event.provider === "deepseek" ? "DeepSeek" : event.provider;
+      const ok = event.status === "success";
+      const detail = event.provider === "deepseek"
+        ? `${event.promptTokens + event.completionTokens} tokens · ${event.latencyMs}ms · ${event.pricingPeriod === "peak" ? "高峰" : "空闲"}`
+        : `${Number(event.neurons).toFixed(1)} Neurons · ${event.promptTokens + event.completionTokens} tokens · ${event.latencyMs}ms`;
+      return `
+        <div class="usage-event">
+          <div class="usage-event-main"><strong>${escapeHtml(providerName)} · ${escapeHtml(accountName)}</strong><span>${new Date(event.createdAt).toLocaleString("zh-CN")} · ${escapeHtml(detail)}</span></div>
+          <div class="usage-event-cost">${formatUsd(event.costUsd)}<br><span>${formatApproxCny(event.costUsd)}</span></div>
+          <span class="usage-event-status ${ok ? "" : "error"}">${ok ? escapeHtml(event.model || "成功") : escapeHtml(event.errorCode || event.status)}</span>
+        </div>`;
+    }).join("") : '<div class="usage-empty">新的 AI 请求产生后会显示在这里</div>';
+
+    $("#usageBody").innerHTML = `
+      ${banner}
+      <div class="usage-provider-grid">
+        <section class="usage-provider-card">
+          <div class="usage-provider-head"><div><h3>Cloudflare Workers AI</h3><span>@cf/qwen/qwen3.8-27b</span></div><span class="usage-provider-tag ${cloudflare.quotaBlocked ? "danger" : ""}">${cloudflare.quotaBlocked ? "额度耗尽" : "优先使用"}</span></div>
+          <div class="usage-stat-grid">
+            <div class="usage-stat"><span>本配额窗口请求</span><strong>${cf.requests} 次</strong></div>
+            <div class="usage-stat"><span>已追踪 Neurons</span><strong>${trackedNeurons.toFixed(1)}</strong></div>
+            <div class="usage-stat"><span>输入 / 输出 tokens</span><strong>${cf.promptTokens} / ${cf.completionTokens}</strong></div>
+            <div class="usage-stat"><span>估算超额费用</span><strong>${formatUsd(cfOverageCost)}</strong></div>
+          </div>
+          <div class="usage-quota-track"><i class="${cloudflare.quotaBlocked ? "exhausted" : ""}" style="width:${trackedPercent}%"></i></div>
+          <div class="usage-quota-copy"><span>${cloudflare.quotaBlocked ? "免费额度已耗尽" : `追踪剩余 ${trackedRemaining.toFixed(0)} Neurons`}</span><span>每日免费 10,000</span></div>
+        </section>
+        <section class="usage-provider-card">
+          <div class="usage-provider-head"><div><h3>DeepSeek</h3><span>${escapeHtml(recent.find((event) => event.provider === "deepseek")?.model || "deepseek-flash")}</span></div><span class="usage-provider-tag external">备用 AI</span></div>
+          <div class="usage-stat-grid">
+            <div class="usage-stat"><span>今日请求</span><strong>${deepseek.requests} 次</strong></div>
+            <div class="usage-stat"><span>今日 tokens</span><strong>${deepseek.totalTokens}</strong></div>
+            <div class="usage-stat"><span>今日费用</span><strong>${formatUsd(deepseek.costUsd)}</strong></div>
+            <div class="usage-stat"><span>本月费用</span><strong>${formatUsd(deepseekMonth.costUsd)}</strong></div>
+          </div>
+          <div class="usage-quota-copy" style="margin-top:11px"><span>今日约 ${formatApproxCny(deepseek.costUsd)}</span><span>平均 ${deepseek.averageLatencyMs}ms</span></div>
+        </section>
+      </div>
+      <div class="usage-note">费用为估算值：Cloudflare 按 Workers Paid 超额价 $0.011 / 1,000 Neurons 计算；DeepSeek 按官方 deepseek-flash 峰谷 token 单价计算，尚未单独排除中国法定节假日。页面从 2.5.0 部署后开始记录新请求，之前的历史调用无法补录。</div>
+      <div class="usage-recent-heading"><strong>最近请求</strong><span>${recent.length} 条记录</span></div>
+      <div class="usage-recent-list">${eventsHtml}</div>`;
+  }
+
+  async function loadUsageDashboard() {
+    const body = $("#usageBody");
+    body.innerHTML = '<div class="usage-empty">正在读取用量与费用…</div>';
+    try {
+      const [usage, accounts] = await Promise.all([
+        adminApi("/api/admin/usage"),
+        adminApi("/api/admin/accounts")
+      ]);
+      renderUsageDashboard(usage, accounts.accounts || []);
+    } catch (error) {
+      console.warn("加载 AI 用量失败", error);
+      body.innerHTML = `<div class="usage-banner blocked"><i></i><span>${escapeHtml(error.message || "无法读取用量信息")}</span></div>`;
+      toast(error.message || "无法读取用量信息");
+    }
+  }
+
+  function openUsageDashboard() {
+    openModal("#usageModal");
+    loadUsageDashboard();
+  }
+
   function categoryTotals(list, type = "expense") {
     const totalsMap = {};
     list.filter((tx) => tx.type === type).forEach((tx) => {
@@ -680,11 +779,14 @@
     const meta = `${tx.category} · ${tx.account} · ${pad(date.getHours())}:${pad(date.getMinutes())}`;
     const sourceMark = tx.source === "shortcut" || tx.source === "ocr" ? " · 识别" : tx.source === "import" ? " · 导入" : "";
     return `
-      <button class="transaction-row" type="button" data-tx-id="${escapeHtml(tx.id)}">
-        <span class="category-icon" style="background:${category.bg}">${category.icon}</span>
-        <span class="tx-main"><strong>${escapeHtml(tx.merchant)}</strong><span>${escapeHtml(meta + sourceMark)}</span></span>
-        <span class="tx-amount ${tx.type}">${tx.type === "income" ? "+" : "−"}${money(tx.amount)}</span>
-      </button>`;
+      <div class="swipe-row" data-swipe-id="${escapeHtml(tx.id)}">
+        <button class="swipe-delete" type="button" data-delete-tx-id="${escapeHtml(tx.id)}">删除</button>
+        <button class="transaction-row" type="button" data-tx-id="${escapeHtml(tx.id)}">
+          <span class="category-icon" style="background:${category.bg}">${category.icon}</span>
+          <span class="tx-main"><strong>${escapeHtml(tx.merchant)}</strong><span>${escapeHtml(meta + sourceMark)}</span></span>
+          <span class="tx-amount ${tx.type}">${tx.type === "income" ? "+" : "−"}${money(tx.amount)}</span>
+        </button>
+      </div>`;
   }
 
   function renderRecent(list) {
@@ -1177,8 +1279,7 @@
     }
   }
 
-  function deleteCurrentTransaction() {
-    const id = $("#txId").value;
+  function deleteTransactionById(id, closeEditor = false) {
     if (!id) return;
     const tx = state.transactions.find((item) => item.id === id);
     if (!tx) return;
@@ -1186,10 +1287,14 @@
     markDeleted(id);
     state.transactions = state.transactions.filter((item) => item.id !== id);
     saveData();
-    closeModal($("#transactionModal"));
+    if (closeEditor) closeModal($("#transactionModal"));
     renderAll();
     scheduleCloudSync();
     toast("记录已删除");
+  }
+
+  function deleteCurrentTransaction() {
+    deleteTransactionById($("#txId").value, true);
   }
 
   function generateSummary() {
@@ -2224,6 +2329,63 @@
     toastTimer = setTimeout(() => element.classList.remove("show"), 2600);
   }
 
+  function closeRevealedSwipes(except = null) {
+    $$(".swipe-row.revealed").forEach((row) => {
+      if (row !== except) {
+        row.classList.remove("revealed");
+        const foreground = $(".transaction-row", row);
+        if (foreground) foreground.style.transform = "";
+      }
+    });
+  }
+
+  function handleSwipeStart(event) {
+    if (event.touches.length !== 1) return;
+    const row = event.target instanceof Element ? event.target.closest(".swipe-row") : null;
+    if (!row) {
+      closeRevealedSwipes();
+      return;
+    }
+    closeRevealedSwipes(row);
+    const touch = event.touches[0];
+    state.swipeGesture = {
+      row,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      baseOffset: row.classList.contains("revealed") ? -76 : 0,
+      offset: row.classList.contains("revealed") ? -76 : 0,
+      horizontal: false
+    };
+  }
+
+  function handleSwipeMove(event) {
+    const gesture = state.swipeGesture;
+    if (!gesture || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - gesture.startX;
+    const dy = touch.clientY - gesture.startY;
+    if (!gesture.horizontal) {
+      if (Math.abs(dx) < 7 || Math.abs(dx) <= Math.abs(dy) + 2) return;
+      gesture.horizontal = true;
+    }
+    event.preventDefault();
+    gesture.offset = Math.max(-76, Math.min(0, gesture.baseOffset + dx));
+    const foreground = $(".transaction-row", gesture.row);
+    if (foreground) foreground.style.transform = `translateX(${gesture.offset}px)`;
+  }
+
+  function handleSwipeEnd() {
+    const gesture = state.swipeGesture;
+    if (!gesture) return;
+    if (gesture.horizontal) {
+      state.suppressClickUntil = Date.now() + 350;
+      gesture.row.classList.toggle("revealed", gesture.offset < -38);
+      const foreground = $(".transaction-row", gesture.row);
+      if (foreground) foreground.style.transform = "";
+    }
+    state.swipeGesture = null;
+  }
+
   function bindEvents() {
     $("#prevMonth").addEventListener("click", () => {
       state.selectedMonth = new Date(state.selectedMonth.getFullYear(), state.selectedMonth.getMonth() - 1, 1, 12);
@@ -2242,6 +2404,22 @@
     document.addEventListener("click", (event) => {
       const target = event.target instanceof Element ? event.target : null;
       if (!target) return;
+
+      const swipeDelete = target.closest("[data-delete-tx-id]");
+      if (swipeDelete) {
+        deleteTransactionById(swipeDelete.dataset.deleteTxId);
+        return;
+      }
+      const revealedRow = target.closest(".swipe-row.revealed");
+      if (revealedRow) {
+        closeRevealedSwipes();
+        state.suppressClickUntil = Date.now() + 250;
+        return;
+      }
+      if (Date.now() < state.suppressClickUntil) {
+        state.suppressClickUntil = 0;
+        return;
+      }
 
       const go = target.closest("[data-go]");
       if (go) {
@@ -2391,6 +2569,8 @@
       toast("本设备已断开云同步");
     });
     $("#openAccountManagerBtn").addEventListener("click", openAccountManager);
+    $("#openUsageModalBtn").addEventListener("click", openUsageDashboard);
+    $("#refreshUsageBtn").addEventListener("click", loadUsageDashboard);
     $("#createAccountForm").addEventListener("submit", async (event) => {
       event.preventDefault();
       const button = $("#createAccountBtn");
@@ -2442,6 +2622,10 @@
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") closeModal();
     });
+    document.addEventListener("touchstart", handleSwipeStart, { passive: true });
+    document.addEventListener("touchmove", handleSwipeMove, { passive: false });
+    document.addEventListener("touchend", handleSwipeEnd, { passive: true });
+    document.addEventListener("touchcancel", handleSwipeEnd, { passive: true });
     window.addEventListener("hashchange", () => {
       const hash = location.hash.slice(1);
       showView(hash || "home", false);
@@ -2484,7 +2668,7 @@
   }
 
   window.Suishouzhang = Object.freeze({
-    version: "1.9.1",
+    version: "1.10.0",
     parseReceiptText
   });
 
