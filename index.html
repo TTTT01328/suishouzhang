@@ -214,7 +214,7 @@
               <p class="eyebrow">本期明细</p>
               <h2>全部收支记录</h2>
             </div>
-            <span class="home-details-count" id="homeDetailsCount">0 笔</span>
+            <div class="details-heading-meta"><span class="swipe-hint">左滑删除</span><span class="home-details-count" id="homeDetailsCount">0 笔</span></div>
           </div>
           <div class="ledger-groups home-detail-list" id="homeDetailsList"></div>
         </section>
@@ -253,6 +253,7 @@
         </section>
 
         <div class="ledger-summary" id="ledgerSummary"></div>
+        <p class="swipe-hint ledger-swipe-hint">左滑任意记录可删除</p>
         <div class="ledger-groups" id="ledgerList"></div>
       </section>
 
@@ -446,6 +447,7 @@
                 </div>
               </form>
               <div class="account-admin-entry hidden" id="accountAdminArea">
+                <button class="secondary-btn full-btn usage-entry-btn" id="openUsageModalBtn" type="button">AI 额度与费用</button>
                 <button class="secondary-btn full-btn" id="openAccountManagerBtn" type="button">管理朋友账号与权限</button>
               </div>
               <button class="secondary-btn full-btn" id="settingsGuideBtn" type="button">查看快捷指令设置</button>
@@ -635,6 +637,25 @@
         <span class="spacer"></span>
         <button class="secondary-btn" type="button" data-close-modal>关闭</button>
         <button class="primary-btn hidden" id="confirmBillImportBtn" type="button">确认导入</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="usageModal" aria-hidden="true">
+    <section class="modal-sheet usage-sheet" role="dialog" aria-modal="true" aria-labelledby="usageModalTitle">
+      <div class="sheet-handle"></div>
+      <div class="modal-heading">
+        <div>
+          <p class="eyebrow">仅管理员可见</p>
+          <h2 id="usageModalTitle">AI 额度与费用</h2>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="关闭">×</button>
+      </div>
+      <div class="usage-body" id="usageBody"></div>
+      <div class="modal-actions">
+        <button class="secondary-btn compact-btn" id="refreshUsageBtn" type="button">刷新数据</button>
+        <span class="spacer"></span>
+        <button class="primary-btn" type="button" data-close-modal>关闭</button>
       </div>
     </section>
   </div>
